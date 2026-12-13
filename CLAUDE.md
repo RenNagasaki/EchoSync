@@ -36,10 +36,24 @@ Inherits all conventions from the parent `../CLAUDE.md`.
 
 ## Project Structure
 
-- `Echosync/` — Main Dalamud plugin project.
-- `Echosync-Data/` — Data/assets submodule or folder.
-- `Echosync-Server/` — Server-side component.
-- `Data/` — Shared data.
+- `Echosync/` - Dalamud plugin (still speaks protocol v1 via `Echosync-Data/SyncMessages.cs` until M2).
+- `Echosync-Data/` - shared contracts. `Protocol/` holds protocol v2: message records, source-generated
+  `ProtocolJsonContext`, `ProtocolCodec` (flat JSON with `type` discriminator, 4 KiB limit, `badMessage` on any
+  malformed input), `ProtocolLimits`, close codes. `SyncMessages.cs` is the v1 enum, removed with M2.
+- `Echosync-Server/` - server, protocol v2 (spec: `docs/protocol-v2.md`, binding):
+  - `Sync/` - pure, clock-driven engine (`ISyncEngine`: `Join`, `Handle`, `Disconnect`, `Tick`, `GetChannels`).
+    Registry with atomic create/remove, PBKDF2 passwords, one lock per channel (a channel switch locks both in
+    ordinal name order). Outputs are enqueued to `ISyncClient`s under the channel lock in engine order.
+    Rule constants in `SyncConstants`; the empty-channel delay in `SyncEngineOptions`.
+  - `Hosting/` - Kestrel host (`EchosyncServerHost.Build`), `/ws` endpoint, `/main` closes v1 clients with 1008,
+    `ProtocolSession` enforces the connection rules, `WebSocketConnection` = bounded send queue + idle close,
+    `JoinThrottle` per client IP, forwarded headers only from configured proxies, 1 s `SyncTickService`,
+    console commands (reader stops when stdin returns null). Options: section `Echosync` (`EchosyncServerOptions`).
+  - `Bot/` - in-process test bot on the engine API (`bot <channel> <password> [delayMs]`).
+  - `Logging/` - daily file logger; never log display names or passwords.
+- `Echosync-Server.Tests/` - xunit: `Protocol/`, `Sync/` (engine rules, injected `TimeProvider`), `Hosting/`
+  (integration over real `ClientWebSocket`, app on port 0, options shortened per test).
+- The ghcr image is published only on `server-v*` tags; `:latest` stays the 0.10 server until the M4 release.
 
 ## Git-Remotes
 - `origin` → privates GitLab, Projekt `echotools/echosync` (Hauptremote, hierhin pushen).

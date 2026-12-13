@@ -6,9 +6,9 @@
 - [ ] GitLab CI runs build and tests; mirror depends on it
 
 ## M1: Server and protocol v2
-- [ ] Protocol v2 specified and shared contracts in Echosync-Data
-- [ ] Server on ASP.NET Core Kestrel WebSockets with the sync logic of protocol v2
-- [ ] Server bugs fixed (stdin busy loop, timer leak, zone-blind proximity, channel creation race)
+- [x] Protocol v2 specified and shared contracts in Echosync-Data
+- [x] Server on ASP.NET Core Kestrel WebSockets with the sync logic of protocol v2
+- [x] Server bugs fixed (stdin busy loop, timer leak, zone-blind proximity, channel creation race)
 
 ## M2: Client core
 - [ ] Echosync.Core client state machine with tests (fail-open, choice barrier, manual continue, catch-up)

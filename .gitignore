@@ -6,3 +6,6 @@ bin/
 
 # Machine-local verify command (see CLAUDE.md › Build)
 .claude/verify.js
+
+# Server log files (Echosync-Server writes Logs/ next to its working directory)
+Logs/

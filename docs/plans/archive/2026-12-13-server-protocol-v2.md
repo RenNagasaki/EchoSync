@@ -1,10 +1,10 @@
 ---
 title: "M1: protocol v2 and Kestrel server"
-status: active
+status: done
 roadmap: Server on ASP.NET Core Kestrel WebSockets with the sync logic of protocol v2
 roadmap_reason: 
 claims: [Echosync-Server/**, Echosync-Server.Tests/**, Echosync-Data/**, docs/protocol-v2.md, docker-compose.yml]
-shared: [CLAUDE.md, README.md, docs/ROADMAP.md]
+shared: [CLAUDE.md, README.md, docs/ROADMAP.md, .gitignore]
 depends_on: [2026-12-13-foundation]
 migrations: false
 ---
@@ -31,6 +31,7 @@ Shared (bottleneck) files, change sparingly:
 - `CLAUDE.md`
 - `README.md`
 - `docs/ROADMAP.md`
+- `.gitignore`
 
 Depends on:
 - `2026-12-13-foundation`

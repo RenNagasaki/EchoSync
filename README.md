@@ -67,17 +67,38 @@ services:
     restart: unless-stopped
 ```
 
+> **Protocol v2 (unreleased):** the server in this repository speaks protocol v2 on the WebSocket endpoint `/ws`
+> (JSON messages, spec in [docs/protocol-v2.md](docs/protocol-v2.md)). Its image is published with a `server-v*`
+> release tag (or a manual run of the image workflow, which also moves `:latest`); until that release `:latest` is
+> still the 0.10 server that the current plugin needs. v1 clients connecting to
+> `/main` are closed with the message "Echosync protocol v2 required, update the plugin".
+
+### Server Configuration
+
+Settings come from environment variables (`Echosync__<Name>`) or `appsettings.json` (section `Echosync`):
+
+| Setting | Default | Meaning |
+|---------|---------|---------|
+| `Port` | `2053` | Listening port. |
+| `ListenAddress` | all interfaces | IP address to listen on. |
+| `TrustedProxies` | empty | Reverse proxy IPs or CIDR networks, comma separated; only their `X-Forwarded-For` is trusted. |
+| `ForwardLimit` | `1` | Number of proxy hops to evaluate. |
+| `IdleTimeout` | `00:00:45` | A connection without any message for this long is closed. |
+| `EmptyChannelRemovalDelay` | `00:02:00` | A channel without connected members is removed after this delay. |
+| `FailedJoinLimit` / `FailedJoinWindow` | `5` / `00:01:00` | Failed joins per client IP before `rateLimited`. |
+| `LogDirectory` | `Logs` | Daily log files; display names and passwords are never logged. |
+
 ### Server Commands
 
-When running interactively (`docker run -it` or standalone), the server accepts these commands:
+When running interactively (`docker run -it` or standalone), the server accepts these commands. With stdin closed
+(for example a detached container) the server simply runs without a console.
 
 | Command | Description |
 |---------|-------------|
-| `bot <channel> [delayMs]` | Adds a bot to the specified channel. The bot mirrors a real player's dialogue and auto-advances after the given delay (default 500ms). Useful for solo testing. |
+| `bot <channel> <password> [delayMs]` | Adds a bot to the channel. It joins like a player, mirrors the first real player's dialogue and becomes ready after the given delay (default 500 ms). Useful for solo testing. |
 | `botoff` | Removes the active bot. |
+| `channels` | Lists the channels with member counts. |
 | `quit` | Shuts down the server gracefully. |
-
-**Note:** The channel must already exist (a client needs to have connected first). If the channel isn't found, available channels are listed.
 
 ### Connecting to Your Own Server
 

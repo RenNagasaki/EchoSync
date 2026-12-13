@@ -47,7 +47,7 @@ Kestrel WebSocket server that speaks a versioned JSON protocol v2 and implements
    Forwarded headers with configurable trusted proxies and forward limit (`Echosync__TrustedProxies`,
    `Echosync__ForwardLimit`); the client IP after that is used for logs and throttling. Join throttling: 5 failed
    joins per client IP per minute -> `rateLimited` for the rest of that minute. One server-wide 1 s tick service.
-   Console commands (`bot <channel> [delayMs]`, `botoff`, `channels`, `quit`) only while stdin delivers lines
+   Console commands (`bot <channel> <password> [delayMs]`, `botoff`, `channels`, `quit`) only while stdin delivers lines
    (null = stop reading, host runs until SIGTERM). Bot = in-process member on the engine API that mirrors the first
    real participant's messages with a delay.
 5. Logging via `Microsoft.Extensions.Logging` console plus a daily file under `Logs/` (compose mount kept, writable
@@ -87,7 +87,10 @@ Connection rules (normative):
   `error protocolMismatch` and close 1008. Before `join` only `hello` and `ping` are accepted; others ->
   `error notJoined` (connection stays open). `authFailed`, `invalidChannel`, `rateLimited` keep the connection open
   so the client can retry `join`. `badMessage` after `join` keeps it open.
-- Limits: channel `^[A-Za-z0-9_-]{1,32}$`; password 1-64 characters; `displayName` trimmed, control characters
+- A `join` from an already joined connection switches channels: the new `join` is checked first; on success it
+  acts as `leave` of the old channel followed by the new `join`, on failure the connection stays in its old channel.
+- Without `settings` in the creating `join`, the channel uses `cutsceneSkip: free`.
+- Limits: channel `^[A-Za-z0-9_-]{1,32}$`; password 1-64 characters (outside -> `authFailed`); `displayName` trimmed, control (Cc) and format (Cf) characters
   removed, 0-24 characters (longer is cut); `npcKey`, `eventKey`, `textHash`, `language` at most 64 characters;
   message at most 4 KiB (over -> `badMessage`, the message is dropped).
 - Close codes: 1000 on `leave`; 1001 server shutdown; 1008 policy (above); 4000 idle (45 s without a client
@@ -114,7 +117,8 @@ Sync semantics (normative):
   Members joining a group whose members are all ready make it incomplete again (they are not ready).
 - `groupState` goes to every member of each affected group whenever membership, ready, connected or hold changes.
 - Start hold (catch-up window) is the only clock-driven release: when a group of one becomes complete at
-  `lineIndex` 0, and at least one joined member not in a dialogue is in the same world/territory/instance within the
+  `lineIndex` 0 with kind `line` (never for `choice` or `skip`), and at least one joined member that is either in no
+  dialogue or in the same dialogue without a reported line yet is in the same world/territory/instance within the
   proximity range of the requester with a location not older than 5 s, the release is held until `holdUntil` =
   now + window (`groupState.holdUntil`, `nearbyCount`). It ends with release when the window elapses or no such
   member remains; it ends without release when one of them joins the group (normal barrier then). Later lines never
@@ -154,13 +158,13 @@ location; start hold window 5 s; synced skip = barrier.
 
 ## Acceptance criteria
 
-- [ ] `docs/protocol-v2.md` contains every message of the message table with its fields, all error codes and the sync semantics of this work package.
-- [ ] Codec round-trips every v2 message with concrete field values; unknown `type`, a message over 4 KiB and invalid JSON yield `badMessage` (tests).
-- [ ] Engine tests (concrete member states in, exact `release`/`groupState` outputs checked): barrier releases only when all are ready; after an arbitrary clock advance nobody is released or removed except by the start hold; continue-without-waiting releases exactly the ready members; afterwards the left-behind member becoming ready releases only itself; a stale `ready` for an old line changes nothing; a released member is not counted in its old group; a behind member joins the group when its position matches; joining a fully ready group makes it wait; same-language hash mismatch splits, mixed languages ignore the hash; `choice` and `line` on the same `lineIndex` are separate groups; start hold waits for a nearby idle member and ends on join, on leaving range, on stale location and after the window; no start hold on `lineIndex` > 0; other territory, instance or world is never nearby nor in the same group; disconnect keeps the member as not connected and in its group for any clock advance, resume restores it and re-sends a pending release and the groupState, a channel without connected members is removed after 120 s; leave and exit re-evaluate; synced skip waits for all and accepts continue-without-waiting, free skip releases at once, skip groups ignore `npcKey`.
-- [ ] Integration tests over real WebSockets: `hello` with protocol 1 -> `protocolMismatch`; a request to `/main` is closed with 1008 and the update reason; wrong password -> `authFailed`; invalid channel name -> `invalidChannel`; the 6th failed join within a minute from one client IP -> `rateLimited`, also behind a trusted proxy with distinct forwarded IPs no cross-client lockout; two clients joining the same new channel concurrently end in one channel; the creator's settings reach later joiners; two clients complete a 3-line dialogue in sync; a client that stops sending is closed with 4000 after 45 s (config injected) and resumes with its token; resuming while the old socket is open closes it with 4001; queue overflow closes with 4002; limits of the connection rules are enforced (`invalidChannel`, cut display name).
-- [ ] With stdin closed the server idles below 5 % of one core (verification step) and stops cleanly on SIGTERM.
-- [ ] No WebSocketSharp reference, no v1 `Behaviours/`, `ChannelState.cs`, `UserState.cs`, `BotUser.cs`, `Helper/` in `Echosync-Server`; Dockerfile on non-preview .NET 10 images listening on 2053.
-- [ ] `VERIFY_LEVEL=quick node .claude/verify.js` green; README server section, `docker-compose.yml` and `CLAUDE.md` describe the v2 server and when its image is published.
+- [x] `docs/protocol-v2.md` contains every message of the message table with its fields, all error codes and the sync semantics of this work package.
+- [x] Codec round-trips every v2 message with concrete field values; unknown `type`, a message over 4 KiB and invalid JSON yield `badMessage` (tests).
+- [x] Engine tests (concrete member states in, exact `release`/`groupState` outputs checked): barrier releases only when all are ready; after an arbitrary clock advance nobody is released or removed except by the start hold; continue-without-waiting releases exactly the ready members; afterwards the left-behind member becoming ready releases only itself; a stale `ready` for an old line changes nothing; a released member is not counted in its old group; a behind member joins the group when its position matches; joining a fully ready group makes it wait; same-language hash mismatch splits, mixed languages ignore the hash; `choice` and `line` on the same `lineIndex` are separate groups; start hold waits for a nearby idle member and ends on join, on leaving range, on stale location and after the window; no start hold on `lineIndex` > 0; other territory, instance or world is never nearby nor in the same group; disconnect keeps the member as not connected and in its group for any clock advance, resume restores it and re-sends a pending release and the groupState, a channel without connected members is removed after 120 s; leave and exit re-evaluate; synced skip waits for all and accepts continue-without-waiting, free skip releases at once, skip groups ignore `npcKey`.
+- [x] Integration tests over real WebSockets: `hello` with protocol 1 -> `protocolMismatch`; a request to `/main` is closed with 1008 and the update reason; wrong password -> `authFailed`; invalid channel name -> `invalidChannel`; the 6th failed join within a minute from one client IP -> `rateLimited`, also behind a trusted proxy with distinct forwarded IPs no cross-client lockout; two clients joining the same new channel concurrently end in one channel; the creator's settings reach later joiners; two clients complete a 3-line dialogue in sync; a client that stops sending is closed with 4000 after 45 s (config injected) and resumes with its token; resuming while the old socket is open closes it with 4001; queue overflow closes with 4002; limits of the connection rules are enforced (`invalidChannel`, cut display name).
+- [x] With stdin closed the server idles below 5 % of one core (verification step) and stops cleanly on SIGTERM.
+- [x] No WebSocketSharp reference, no v1 `Behaviours/`, `ChannelState.cs`, `UserState.cs`, `BotUser.cs`, `Helper/` in `Echosync-Server`; Dockerfile on non-preview .NET 10 images listening on 2053.
+- [x] `VERIFY_LEVEL=quick node .claude/verify.js` green; README server section, `docker-compose.yml` and `CLAUDE.md` describe the v2 server and when its image is published.
 
 ## Post-merge checks
 

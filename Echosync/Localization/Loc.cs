@@ -73,12 +73,6 @@ public static class Loc
             [ClientLanguage.French] = "Toujours aller en bas",
             [ClientLanguage.Japanese] = "\u5e38\u306b\u4e0b\u90e8\u3078\u30b8\u30e3\u30f3\u30d7",
         },
-        ["Show ID: 0"] = new()
-        {
-            [ClientLanguage.German] = "ID: 0 anzeigen",
-            [ClientLanguage.French] = "Afficher ID : 0",
-            [ClientLanguage.Japanese] = "ID: 0 \u3092\u8868\u793a",
-        },
         ["Show ID 0 entries"] = new()
         {
             [ClientLanguage.German] = "ID-0-Eintr\u00e4ge anzeigen",
@@ -102,18 +96,6 @@ public static class Loc
             [ClientLanguage.German] = "Testbenutzer",
             [ClientLanguage.French] = "Utilisateur fictif",
             [ClientLanguage.Japanese] = "\u30c6\u30b9\u30c8\u30e6\u30fc\u30b6\u30fc",
-        },
-        ["Options:"] = new()
-        {
-            [ClientLanguage.German] = "Optionen:",
-            [ClientLanguage.French] = "Options :",
-            [ClientLanguage.Japanese] = "\u30aa\u30d7\u30b7\u30e7\u30f3:",
-        },
-        ["Log:"] = new()
-        {
-            [ClientLanguage.German] = "Protokoll:",
-            [ClientLanguage.French] = "Journal :",
-            [ClientLanguage.Japanese] = "\u30ed\u30b0:",
         },
         ["Enter Dialogue"] = new()
         {
@@ -144,12 +126,6 @@ public static class Loc
             [ClientLanguage.German] = "Keine Protokolleintr\u00e4ge.",
             [ClientLanguage.French] = "Aucune entr\u00e9e de journal.",
             [ClientLanguage.Japanese] = "\u30ed\u30b0\u30a8\u30f3\u30c8\u30ea\u30fc\u304c\u3042\u308a\u307e\u305b\u3093\u3002",
-        },
-        ["Configuration"] = new()
-        {
-            [ClientLanguage.German] = "Konfiguration",
-            [ClientLanguage.French] = "Configuration",
-            [ClientLanguage.Japanese] = "\u8a2d\u5b9a",
         },
     };
 

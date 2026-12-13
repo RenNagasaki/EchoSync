@@ -1,12 +1,9 @@
 name: Build Server Image
 
+# Only server release tags publish: the snapshot mirror pushes every change of the default branch.
 on:
   push:
-    paths:
-      - 'Echosync-Server/**'
-      - 'Echosync-Data/**'
-      - 'Echosync-Server/Dockerfile'
-    branches: [master]
+    tags: ['server-v*']
   workflow_dispatch:
 
 env:

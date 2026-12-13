@@ -11,7 +11,6 @@ namespace Echosync.DataClasses;
 public class Configuration : IPluginConfiguration
 {
     public int Version { get; set; } = 0;
-    public bool IsConfigWindowMovable { get; set; } = true;
     public bool Enabled { get; set; } = true;
     public bool ConnectAtStart { get; set; }
     public bool OnlySpecialNpcs { get; set; }

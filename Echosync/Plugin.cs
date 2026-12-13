@@ -5,7 +5,6 @@ using Dalamud.Plugin.Services;
 using Echosync.DataClasses;
 using Echosync.Helper;
 using Echosync.Localization;
-using Echosync.Windows;
 using Echosync.Windows.Native;
 using Echotools.Logging.Services;
 using KamiToolKit;
@@ -20,8 +19,6 @@ public sealed class Plugin : IDalamudPlugin
 
     private readonly ICommandManager _commandManager;
     private readonly IDalamudPluginInterface _pluginInterface;
-    private readonly ConfigWindow _configWindow;
-    private readonly ReadyStateWindow _readyStateWindow;
     private readonly NativeConfigWindow _nativeConfigWindow;
     private readonly ReadyStateTalkController _readyStateTalkController;
     private readonly AddonTalkHelper _addonTalkHelper;
@@ -33,10 +30,8 @@ public sealed class Plugin : IDalamudPlugin
         IFramework framework,
         ICondition condition,
         IObjectTable objectTable,
-        IDataManager dataManager,
         IAddonLifecycle addonLifecycle,
         ICommandManager commandManager,
-        ITextureProvider textureProvider,
         IClientState clientState)
     {
         _pluginInterface = pluginInterface;
@@ -59,16 +54,8 @@ public sealed class Plugin : IDalamudPlugin
             addonLifecycle, objectTable, condition, framework, configuration,
             _syncClient, logService, echokrautIpc);
 
-        // Native UI (active)
         _nativeConfigWindow = new NativeConfigWindow(configuration, _syncClient, logService);
         _readyStateTalkController = new ReadyStateTalkController(configuration, _syncClient, framework);
-
-        // Legacy ImGui windows (kept but not wired to draw)
-        _readyStateWindow = new ReadyStateWindow(
-            pluginInterface, textureProvider, dataManager, configuration,
-            _syncClient, _addonTalkHelper, logService);
-
-        _configWindow = new ConfigWindow(configuration, _syncClient, logService);
 
         _commandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
@@ -89,8 +76,6 @@ public sealed class Plugin : IDalamudPlugin
         _syncClient.Dispose();
         _readyStateTalkController.Dispose();
         _nativeConfigWindow.Dispose();
-        _configWindow.Dispose();
-        _readyStateWindow.Dispose();
         _commandManager.RemoveHandler(CommandName);
         // Sync overload on purpose: Dalamud disposes plugins on the framework thread, which
         // KamiToolKit requires (it refuses and leaks the nodes anywhere else).

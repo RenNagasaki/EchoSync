@@ -13,5 +13,37 @@ include:
     file: tools/ci/github-about.gitlab-ci.yml
 
 stages:
+  - verify
   - privacy
   - mirror
+
+# Mirrors .claude/verify.js (machine-local): hook test, then build and test of the full solution.
+# Dalamud references come from the unpinned dalamud-distrib latest.zip; sha256 and version are logged.
+verify:
+  stage: verify
+  image: mcr.microsoft.com/dotnet/sdk:10.0
+  rules:
+    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_TAG
+  variables:
+    GIT_SUBMODULE_STRATEGY: normal
+    DALAMUD_HOME: "$CI_PROJECT_DIR/.dalamud/"
+  script:
+    - apt-get update -qq && apt-get install -y -qq nodejs unzip > /dev/null
+    - node .claude/hooks/dalamud-log-method-warn.test.js
+    - mkdir -p "$DALAMUD_HOME"
+    - curl -fsSL https://goatcorp.github.io/dalamud-distrib/latest.zip -o /tmp/dalamud.zip
+    - sha256sum /tmp/dalamud.zip
+    - unzip -q /tmp/dalamud.zip -d "$DALAMUD_HOME"
+    - test -f "$DALAMUD_HOME/Dalamud.dll"
+    - grep -o '"Dalamud/[^"]*"' "$DALAMUD_HOME/Dalamud.deps.json" | head -1
+    - WORKERS=$(( $(nproc) * 8 / 10 )); [ "$WORKERS" -ge 1 ] || WORKERS=1
+    - dotnet build Echosync.sln --nologo -v quiet -c Debug -p:Platform=x64 -p:EnableWindowsTargeting=true -m:$WORKERS
+    - dotnet test Echosync.sln --nologo -v quiet -c Debug -p:Platform=x64 -p:EnableWindowsTargeting=true -m:$WORKERS --no-build
+
+# The gate and the mirror wait for a green build.
+privacy-gate:
+  needs: [verify]
+
+mirror-to-github:
+  needs: [verify, privacy-gate]

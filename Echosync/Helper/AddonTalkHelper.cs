@@ -1,5 +1,4 @@
 using System;
-using System.Numerics;
 using Dalamud.Game.Addon.Lifecycle;
 using Dalamud.Game.Addon.Lifecycle.AddonArgTypes;
 using Dalamud.Game.ClientState.Conditions;
@@ -25,13 +24,9 @@ public unsafe class AddonTalkHelper : IDisposable
     private readonly SyncClientHelper _syncClient;
     private readonly ILogService _log;
     private readonly EchokrautIpcClient _echokrautIpc;
-    public Action<bool>? OnDialogueVisibilityChanged { get; set; }
 
     public string ActiveNpcId { get; private set; } = "";
     public string? ActiveDialogue { get; private set; } = "";
-    public Vector2 AddonPos { get; private set; }
-    public float AddonWidth { get; private set; }
-    public float AddonScale { get; private set; } = 1f;
 
     private bool _pendingClick;
     private nint _pendingClickAddon;
@@ -88,9 +83,6 @@ public unsafe class AddonTalkHelper : IDisposable
             return;
         }
 
-        AddonPos = new Vector2(addonTalk->GetX(), addonTalk->GetY());
-        AddonWidth = addonTalk->GetScaledWidth(true);
-        AddonScale = addonTalk->Scale;
         var visible = addonTalk->AtkUnitBase.IsVisible;
 
         var dialogue = GetTalkText(addonTalk);
@@ -116,7 +108,6 @@ public unsafe class AddonTalkHelper : IDisposable
             }
 
             ActiveDialogue = dialogue;
-            OnDialogueVisibilityChanged?.Invoke(true);
         }
 
         // Server granted advance — defer click to next frame to avoid re-entrant crash
@@ -137,9 +128,6 @@ public unsafe class AddonTalkHelper : IDisposable
             ActiveDialogue = "";
             ActiveNpcId = "";
         }
-
-        if (!visible)
-            OnDialogueVisibilityChanged?.Invoke(false);
     }
 
     private void OnPreReceiveEvent(AddonEvent type, AddonArgs args)

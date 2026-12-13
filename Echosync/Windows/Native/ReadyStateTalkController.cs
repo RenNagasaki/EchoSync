@@ -5,8 +5,8 @@ using Echosync.DataClasses;
 using Echosync.Helper;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Dalamud.Plugin.Services;
-using KamiToolKit.Controllers;
-using KamiToolKit.Nodes;
+using KamiToolKit.Services.Controllers;
+using KamiToolKit.UI.Nodes;
 using Lumina.Text.ReadOnly;
 
 namespace Echosync.Windows.Native;

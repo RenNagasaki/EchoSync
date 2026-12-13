@@ -8,8 +8,10 @@ using Echotools.Logging.Enums;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Echotools.UI.Nodes;
 using KamiToolKit;
-using KamiToolKit.BaseTypes;
-using KamiToolKit.Nodes;
+using KamiToolKit.Core.Primitives.NativeAddon;
+using KamiToolKit.Core.Primitives.NodeBase;
+using KamiToolKit.UI.Nodes;
+using KamiToolKit.UI.Nodes.Layout;
 
 namespace Echosync.Windows.Native;
 

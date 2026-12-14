@@ -7,6 +7,7 @@ namespace Echosync.Data.Protocol;
 public static partial class ProtocolLimits
 {
     public const int MaxMessageBytes = 4096;
+    public const int MaxServerMessageBytes = 65536;
     public const int MaxChannelLength = 32;
     public const int MinPasswordLength = 1;
     public const int MaxPasswordLength = 64;
@@ -28,6 +29,8 @@ public static partial class ProtocolLimits
     }
 
     public static bool IsValidKey(string? key) => key is not null && CountCharacters(key) <= MaxKeyLength;
+
+    public static bool IsValidOptionalKey(string? key) => key is null || (key.Length > 0 && IsValidKey(key));
 
     public static string NormalizeDisplayName(string? displayName)
     {

@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using Dalamud.Configuration;
 using Dalamud.Plugin;
+using Echosync.Core.Sync;
+using Echosync.Data.Protocol;
 using Echotools.Logging.DataClasses;
 using Echotools.Logging.Enums;
 
@@ -17,6 +19,8 @@ public class Configuration : IPluginConfiguration
     public string SyncServer { get; set; } = "wss://sync.echotools.cloud";
     public string SyncChannel { get; set; } = "";
     public string SyncPassword { get; set; } = "";
+    public string DisplayName { get; set; } = "";
+    public CutsceneSkipMode CutsceneSkip { get; set; } = CutsceneSkipMode.Free;
     public Dictionary<TextSource, LogSourceConfig> LogConfigs { get; set; } = new()
     {
         [TextSource.None] = new LogSourceConfig(),
@@ -37,6 +41,9 @@ public class Configuration : IPluginConfiguration
             LogConfigs[source] = new LogSourceConfig();
         return LogConfigs[source];
     }
+
+    public ChannelOptions ToChannelOptions() =>
+        new(SyncServer, SyncChannel, SyncPassword, DisplayName, CutsceneSkip);
 
     public void Save()
     {

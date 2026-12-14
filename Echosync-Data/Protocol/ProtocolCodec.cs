@@ -23,8 +23,11 @@ public sealed class ProtocolCodec : IProtocolCodec
     }
 
     public bool TryDecode(ReadOnlySpan<byte> utf8Json, [NotNullWhen(true)] out ProtocolMessage? message, out ErrorCode errorCode)
+        => TryDecode(utf8Json, ProtocolLimits.MaxMessageBytes, out message, out errorCode);
+
+    public bool TryDecode(ReadOnlySpan<byte> utf8Json, int maxBytes, [NotNullWhen(true)] out ProtocolMessage? message, out ErrorCode errorCode)
     {
-        if (utf8Json.Length > ProtocolLimits.MaxMessageBytes)
+        if (utf8Json.Length > maxBytes)
             return Fail(out message, out errorCode);
 
         ProtocolMessage? decoded;
@@ -51,7 +54,7 @@ public sealed class ProtocolCodec : IProtocolCodec
         DialogueEnterMessage enter => ProtocolLimits.IsValidKey(enter.NpcKey)
                                       && ProtocolLimits.IsValidKey(enter.EventKey)
                                       && ProtocolLimits.IsValidKey(enter.Language),
-        LineMessage line => ProtocolLimits.IsValidKey(line.TextHash),
+        LineMessage line => ProtocolLimits.IsValidKey(line.TextHash) && ProtocolLimits.IsValidOptionalKey(line.LineKey),
         _ => true,
     };
 

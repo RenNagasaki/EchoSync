@@ -7,11 +7,11 @@ Echosync synchronises FFXIV dialogue progression between players. When you and y
 
 ## Features
 
-- **Dialogue sync** — all in-game dialogue boxes (Talk addon) are gated. Clicking advance sends a ready signal to the server; the dialogue only progresses once every player in the sync group has clicked.
+- **Dialogue sync** — dialogue boxes (Talk), choice dialogues and, per channel, the cutscene skip prompt are gated. Clicking advance sends a ready signal to the server; the dialogue only progresses once every player in the sync group has clicked.
 - **Ready state indicator** — a small counter (e.g. `1/2`) appears on the Talk addon showing how many players have clicked vs. how many are in the group.
-- **Server-authoritative gating** — the server decides when to grant advances. Clients cannot skip ahead on their own.
-- **Proximity-based sync groups** — players are grouped by which NPC they are talking to, their dialogue index, and the text hash. Nearby idle players trigger a short catchup window before solo users are allowed through.
-- **Advance timeout** — if a player doesn't respond within 30 seconds their advance is auto-granted so nobody is stuck forever.
+- **Server-side sync groups** — players in the same world, zone and instance are grouped by NPC, event and line (a language-independent line key where the game text can be matched, else the line number). Nearby idle players trigger a short catch-up window at the first line.
+- **Nobody is dropped automatically** — there is no timeout. Waiting players use `/es continue` to release everyone who is ready; a player left behind catches up alone and rejoins the group on a shared line.
+- **Never blocks the game** — when the server is unreachable or the connection drops, dialogue advances normally.
 - **Solo passthrough** — if you start a dialogue alone and no synced players are nearby, dialogue advances normally.
 - **Special NPC filter** — optionally restrict syncing to NPCs with a marker above their head (quest givers, etc.).
 - **Connect at start** — auto-connect to the sync server when the plugin loads.
@@ -34,6 +34,7 @@ Echosync synchronises FFXIV dialogue progression between players. When you and y
 | Command | Description |
 |---------|-------------|
 | `/es` | Opens the configuration window |
+| `/es continue` | Continue without waiting: releases every player of your group who is ready |
 
 ## Server
 
@@ -70,7 +71,7 @@ services:
 > **Protocol v2 (unreleased):** the server in this repository speaks protocol v2 on the WebSocket endpoint `/ws`
 > (JSON messages, spec in [docs/protocol-v2.md](docs/protocol-v2.md)). Its image is published with a `server-v*`
 > release tag (or a manual run of the image workflow, which also moves `:latest`); until that release `:latest` is
-> still the 0.10 server that the current plugin needs. v1 clients connecting to
+> still the 0.10 server that the released 0.10 plugin needs. The plugin in this repository speaks v2. v1 clients connecting to
 > `/main` are closed with the message "Echosync protocol v2 required, update the plugin".
 
 ### Server Configuration

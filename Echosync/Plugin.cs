@@ -1,8 +1,16 @@
+using System;
 using System.Reflection;
 using Dalamud.Game.Command;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
+using Echosync.Core;
+using Echosync.Core.Game;
+using Echosync.Core.Identity;
+using Echosync.Core.Sync;
+using Echosync.Core.Transport;
+using Echosync.Data.Protocol;
 using Echosync.DataClasses;
+using Echosync.Game;
 using Echosync.Helper;
 using Echosync.Localization;
 using Echosync.Windows.Native;
@@ -16,13 +24,20 @@ public sealed class Plugin : IDalamudPlugin
     public static readonly string PluginVersion = $"v{Assembly.GetExecutingAssembly().GetName().Version!.ToString(3)}";
 
     private const string CommandName = "/es";
+    private const string ContinueArgument = "continue";
 
     private readonly ICommandManager _commandManager;
     private readonly IDalamudPluginInterface _pluginInterface;
+    private readonly IFramework _framework;
+    private readonly IChatGui _chatGui;
+    private readonly ISyncClient _syncClient;
+    private readonly ILocationReader _locationReader;
+    private readonly IDialogueSessionTracker _sessionTracker;
+    private readonly ITalkAdapter _talkAdapter;
+    private readonly IChoiceAdapter _choiceAdapter;
+    private readonly ISkipPromptAdapter _skipPromptAdapter;
     private readonly NativeConfigWindow _nativeConfigWindow;
     private readonly ReadyStateTalkController _readyStateTalkController;
-    private readonly AddonTalkHelper _addonTalkHelper;
-    private readonly SyncClientHelper _syncClient;
 
     public Plugin(
         IDalamudPluginInterface pluginInterface,
@@ -32,10 +47,16 @@ public sealed class Plugin : IDalamudPlugin
         IObjectTable objectTable,
         IAddonLifecycle addonLifecycle,
         ICommandManager commandManager,
-        IClientState clientState)
+        IClientState clientState,
+        IGameGui gameGui,
+        IDataManager dataManager,
+        ISeStringEvaluator seStringEvaluator,
+        IChatGui chatGui)
     {
         _pluginInterface = pluginInterface;
         _commandManager = commandManager;
+        _framework = framework;
+        _chatGui = chatGui;
 
         // Blocking is intended: everything built below assumes KamiToolKit is ready, and the
         // plugin ctor runs off the framework thread (on it, this would deadlock).
@@ -47,42 +68,91 @@ public sealed class Plugin : IDalamudPlugin
         Loc.Initialize(clientState.ClientLanguage);
 
         var logService = new LogService(log);
-        _syncClient = new SyncClientHelper(framework, objectTable, configuration, logService);
+        var coreLog = new DalamudCoreLog(logService);
 
-        var echokrautIpc = new EchokrautIpcClient(pluginInterface);
-        _addonTalkHelper = new AddonTalkHelper(
-            addonLifecycle, objectTable, condition, framework, configuration,
-            _syncClient, logService, echokrautIpc);
+        var transport = new WebSocketSyncTransport(
+            new ProtocolCodec(),
+            TimeProvider.System,
+            new RandomJitterSource(),
+            new ClientWebSocketConnector(),
+            coreLog,
+            PluginVersion);
+        _syncClient = new SyncClient(transport, new LineIdentity(), TimeProvider.System, coreLog);
+        _locationReader = new LocationReader(objectTable, clientState);
+
+        _sessionTracker = new DialogueSessionTracker(
+            new DialogueSessionRules(), new DialogueKeys(), _syncClient, condition, objectTable,
+            clientState, gameGui, addonLifecycle, configuration, coreLog);
+        var candidates = new LineCandidateSource(dataManager, seStringEvaluator, coreLog);
+        _talkAdapter = new TalkAdapter(
+            _syncClient, _sessionTracker, candidates, new TalkLineDetector(), addonLifecycle, gameGui,
+            new EchokrautIpcClient(pluginInterface), coreLog);
+        _choiceAdapter = new ChoiceAdapter(_syncClient, _sessionTracker, candidates, addonLifecycle, gameGui, condition, coreLog);
+        _skipPromptAdapter = new SkipPromptAdapter(_syncClient, _sessionTracker, addonLifecycle, gameGui, condition, coreLog);
 
         _nativeConfigWindow = new NativeConfigWindow(configuration, _syncClient, logService);
-        _readyStateTalkController = new ReadyStateTalkController(configuration, _syncClient, framework);
+        _readyStateTalkController = new ReadyStateTalkController(_syncClient, framework);
 
         _commandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
-            HelpMessage = "Opens the config window"
+            HelpMessage = Loc.S("Toggles the config window. /es continue stops waiting for the group.")
         });
 
         _pluginInterface.UiBuilder.OpenConfigUi += ToggleConfigUi;
         _pluginInterface.UiBuilder.OpenMainUi += ToggleConfigUi;
 
-        _syncClient.Setup();
+        // The client is single-threaded on the framework thread; the ctor runs off it.
+        _framework.RunOnFrameworkThread(() =>
+        {
+            _framework.Update += OnFrameworkUpdate;
+            if (configuration is { ConnectAtStart: true, Enabled: true })
+                _syncClient.Connect(configuration.ToChannelOptions());
+        });
     }
 
     public void Dispose()
     {
+        _framework.Update -= OnFrameworkUpdate;
         _pluginInterface.UiBuilder.OpenConfigUi -= ToggleConfigUi;
         _pluginInterface.UiBuilder.OpenMainUi -= ToggleConfigUi;
-        _addonTalkHelper.Dispose();
+        _commandManager.RemoveHandler(CommandName);
+        _skipPromptAdapter.Dispose();
+        _choiceAdapter.Dispose();
+        _talkAdapter.Dispose();
+        _sessionTracker.Dispose();
+        // Disconnect queues the leave; Dispose lets the transport deliver it in the background.
+        _syncClient.Disconnect();
         _syncClient.Dispose();
         _readyStateTalkController.Dispose();
         _nativeConfigWindow.Dispose();
-        _commandManager.RemoveHandler(CommandName);
         // Sync overload on purpose: Dalamud disposes plugins on the framework thread, which
         // KamiToolKit requires (it refuses and leaks the nodes anywhere else).
         KamiToolKitLibrary.Dispose();
     }
 
-    private void OnCommand(string command, string args) => ToggleConfigUi();
+    // Adapters run before the pump, so a release raised by the pump is acted on one update later.
+    private void OnFrameworkUpdate(IFramework framework)
+    {
+        _sessionTracker.Update();
+        _talkAdapter.Update();
+        _choiceAdapter.Update();
+        _skipPromptAdapter.Update();
+        _syncClient.UpdateLocation(_locationReader.Read());
+        _syncClient.Pump();
+    }
+
+    private void OnCommand(string command, string args)
+    {
+        if (string.Equals(args.Trim(), ContinueArgument, StringComparison.OrdinalIgnoreCase))
+        {
+            _chatGui.Print(_syncClient.ContinueWithoutWaiting()
+                ? Loc.S("Continuing without waiting for the group.")
+                : Loc.S("Nothing to continue: you are not waiting for the group."));
+            return;
+        }
+
+        ToggleConfigUi();
+    }
 
     private void ToggleConfigUi() => _nativeConfigWindow.Toggle();
 }

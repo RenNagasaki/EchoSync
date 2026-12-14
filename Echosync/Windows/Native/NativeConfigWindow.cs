@@ -1,8 +1,8 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
+using Echosync.Core.Sync;
 using Echosync.DataClasses;
-using Echosync.Helper;
 using Echosync.Localization;
 using Echotools.Logging.DataClasses;
 using Echotools.Logging.Enums;
@@ -21,7 +21,7 @@ namespace Echosync.Windows.Native;
 public sealed unsafe partial class NativeConfigWindow : NativeAddon
 {
     private readonly Configuration _configuration;
-    private readonly SyncClientHelper _syncClient;
+    private readonly ISyncClient _syncClient;
     private readonly ILogService _log;
 
     private Vector2 _topContentPos;
@@ -37,15 +37,17 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
     private TextInputNode? _syncChannelInput;
     private TextInputNode? _syncPasswordInput;
     private TextButtonNode? _connectButton;
+    private TextButtonNode? _disconnectButton;
+    private TextNode? _statusText;
+    private string? _shownStatus;
 
     // Tab panels
     private ScrollingListNode? _generalPanel;
-    private ScrollingListNode? _fakeUserPanel;
 
     [SetsRequiredMembers]
     public NativeConfigWindow(
         Configuration configuration,
-        SyncClientHelper syncClient,
+        ISyncClient syncClient,
         ILogService log)
     {
         InternalName = "EchosyncConfig";
@@ -74,16 +76,13 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
 
             _generalPanel = SetupGeneral(_topContentPos, _topContentSize);
             SetupLogs();
-            _fakeUserPanel = SetupFakeUser(_topContentPos, _topContentSize);
 
             topTabBar.AddTab(Loc.S("General"), () => ShowTopPanel(0));
             topTabBar.AddTab(Loc.S("Logs"), () => ShowTopPanel(1));
-            topTabBar.AddTab(Loc.S("Fakeuser"), () => ShowTopPanel(2));
 
             AddNode(topTabBar);
             AddNode(_generalPanel);
             AddLogsNodes();
-            AddNode(_fakeUserPanel);
 
             ShowTopPanel(0);
         }
@@ -112,7 +111,6 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
 
         SetVisible(_generalPanel, index == 0);
         ShowLogsSection(index == 1);
-        SetVisible(_fakeUserPanel, index == 2);
     }
 
     private ScrollingListNode SetupGeneral(Vector2 pos, Vector2 size)
@@ -124,6 +122,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         {
             _configuration.Enabled = v;
             _configuration.Save();
+            if (!v) _syncClient.Disconnect();
         });
 
         _onlySpecialNpcsCheck = Check(Loc.S("Only special NPCs (Any marker above head)"), w, _configuration.OnlySpecialNpcs, v =>
@@ -136,34 +135,15 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         {
             _configuration.ConnectAtStart = v;
             _configuration.Save();
-            if (v) _syncClient.Connect();
         });
 
-        _syncServerInput = Input(Loc.S("Sync server"), w, 80, _configuration.SyncServer, v =>
-        {
-            _configuration.SyncServer = v;
-            _configuration.Save();
-        });
+        _syncServerInput = Input(Loc.S("Sync server"), w, 80, _configuration.SyncServer, v => ApplyWhenNotConnected(() => _configuration.SyncServer = v));
+        _syncChannelInput = Input(Loc.S("Sync channel"), w, 80, _configuration.SyncChannel, v => ApplyWhenNotConnected(() => _configuration.SyncChannel = v));
+        _syncPasswordInput = Input(Loc.S("Sync password"), w, 80, _configuration.SyncPassword, v => ApplyWhenNotConnected(() => _configuration.SyncPassword = v));
 
-        _syncChannelInput = Input(Loc.S("Sync channel"), w, 80, _configuration.SyncChannel, v =>
-        {
-            _configuration.SyncChannel = v;
-            _configuration.Save();
-        });
-
-        _syncPasswordInput = Input(Loc.S("Sync password"), w, 80, _configuration.SyncPassword, v =>
-        {
-            _configuration.SyncPassword = v;
-            _configuration.Save();
-        });
-
-        _connectButton = Button(Loc.S("Disconnect"), 100, () =>
-        {
-            if (_syncClient.Connected)
-                _syncClient.Disconnect();
-            else
-                _syncClient.Connect();
-        });
+        _connectButton = Button(Loc.S("Connect"), 100, Connect);
+        _disconnectButton = Button(Loc.S("Disconnect"), 100, () => _syncClient.Disconnect());
+        _statusText = Label("", w);
 
         list.AddNode(enabledCheck);
         list.AddNode(_onlySpecialNpcsCheck);
@@ -173,43 +153,68 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
 
         var connectRow = new HorizontalListNode { Size = new Vector2(w, 28), ItemSpacing = 8 };
         connectRow.AddNode(_connectButton);
+        connectRow.AddNode(_disconnectButton);
         connectRow.AddNode(_connectAtStartCheck);
         list.AddNode(connectRow);
+        list.AddNode(_statusText);
 
         return list;
+    }
+
+    private bool IsConnectionActive =>
+        _syncClient.State.Status is not (SyncConnectionStatus.Disconnected or SyncConnectionStatus.Failed);
+
+    // While a connection is active, typed values wait for the Connect button.
+    private void ApplyWhenNotConnected(Action apply)
+    {
+        if (IsConnectionActive)
+            return;
+
+        apply();
+        _configuration.Save();
+    }
+
+    private void Connect()
+    {
+        if (!_configuration.Enabled)
+            return;
+
+        if (_syncServerInput != null) _configuration.SyncServer = _syncServerInput.String.ToString();
+        if (_syncChannelInput != null) _configuration.SyncChannel = _syncChannelInput.String.ToString();
+        if (_syncPasswordInput != null) _configuration.SyncPassword = _syncPasswordInput.String.ToString();
+        _configuration.Save();
+        _syncClient.Connect(_configuration.ToChannelOptions());
     }
 
     private void UpdateGeneral()
     {
         var enabled = _configuration.Enabled;
+        var active = IsConnectionActive;
         Dim(_onlySpecialNpcsCheck, enabled);
         Dim(_connectAtStartCheck, enabled);
         Dim(_syncServerInput, enabled);
         Dim(_syncChannelInput, enabled);
         Dim(_syncPasswordInput, enabled);
         Dim(_connectButton, enabled);
+        Dim(_disconnectButton, active);
 
-        if (_connectButton != null)
-            _connectButton.String = _syncClient.Connected ? Loc.S("Disconnect") : Loc.S("Connect");
+        var status = $"{Loc.S("Status")}: {StatusText(_syncClient.State)}";
+        if (_statusText != null && status != _shownStatus)
+        {
+            _shownStatus = status;
+            _statusText.String = status;
+        }
     }
 
-    private ScrollingListNode SetupFakeUser(Vector2 pos, Vector2 size)
+    private static string StatusText(SyncClientState state) => state.Status switch
     {
-        var w = size.X;
-        var list = Panel(pos, size);
-
-        var row1 = new HorizontalListNode { Size = new Vector2(w, 28), ItemSpacing = 8 };
-        row1.AddNode(Button(Loc.S("Enter Dialogue"), 110, () => _syncClient.SendDialogueEnter("fake-npc", "fake-hash")));
-        row1.AddNode(Button(Loc.S("Exit Dialogue"), 110, () => _syncClient.SendDialogueExit()));
-
-        var row2 = new HorizontalListNode { Size = new Vector2(w, 28), ItemSpacing = 8 };
-        row2.AddNode(Button(Loc.S("Request Advance"), 120, () => _syncClient.SendDialogueAdvance("fake-hash")));
-
-        list.AddNode(row1);
-        list.AddNode(row2);
-
-        return list;
-    }
+        SyncConnectionStatus.Connecting => Loc.S("Connecting"),
+        SyncConnectionStatus.Joining => Loc.S("Joining channel"),
+        SyncConnectionStatus.Joined => $"{Loc.S("Connected")} ({state.Channel}, {state.Members.Count})",
+        SyncConnectionStatus.WaitingToReconnect => Loc.S("Waiting to reconnect"),
+        SyncConnectionStatus.Failed => state.LastError is { } error ? $"{Loc.S("Failed")}: {error.Message}" : Loc.S("Failed"),
+        _ => Loc.S("Disconnected"),
+    };
 
     // ── Helpers ──────────────────────────────────────────────────────────────
 
@@ -257,7 +262,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
             PlaceholderString = placeholder,
             String = initial,
         };
-        node.OnInputReceived = s => onComplete(s.ToString());
+        node.OnInputComplete = s => onComplete(s.ToString());
         return node;
     }
 

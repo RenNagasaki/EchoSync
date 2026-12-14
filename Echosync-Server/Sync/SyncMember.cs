@@ -2,7 +2,7 @@ using Echosync.Data.Protocol;
 
 namespace Echosync.Server.Sync;
 
-internal readonly record struct LinePosition(int LineIndex, LineKind Kind, string TextHash);
+internal readonly record struct LinePosition(int LineIndex, LineKind Kind, string TextHash, string? LineKey);
 
 internal sealed class SyncMember(SyncChannel channel, string id, string resumeToken, string displayName)
 {
@@ -20,6 +20,7 @@ internal sealed class SyncMember(SyncChannel channel, string id, string resumeTo
     public LinePosition? Position { get; set; }
     public bool Ready { get; set; }
     public bool Released { get; set; }
+    public bool SkipReleased { get; set; }
 
     public DateTimeOffset? HoldUntil { get; set; }
     public int HoldNearbyCount { get; set; }
@@ -29,5 +30,6 @@ internal sealed class SyncMember(SyncChannel channel, string id, string resumeTo
         Position = null;
         Ready = false;
         Released = false;
+        SkipReleased = false;
     }
 }

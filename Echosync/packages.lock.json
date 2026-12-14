@@ -14,14 +14,14 @@
         "resolved": "1.2.39",
         "contentHash": "fcFN01tDTIQqDuTwr1jUQK/geofiwjG5DycJQOnC72i1SsLAk1ELe+apBOuZ11UMQG8YKFZG1FgvjZPbqHyatg=="
       },
-      "WebSocketSharp.NetCore": {
-        "type": "Direct",
-        "requested": "[1.0.1-alpha.4, )",
-        "resolved": "1.0.1-alpha.4",
-        "contentHash": "qL+tPaCWsmMowz8lc21Jti+Hb8xQmmIT8VgaBZF2o5ieB2YUUN/IC3csraPsbUeUmKWqBg3A/8jwR/MipPN7FA=="
-      },
       "echosync-data": {
         "type": "Project"
+      },
+      "echosync.core": {
+        "type": "Project",
+        "dependencies": {
+          "Echosync-Data": "[1.0.0, )"
+        }
       },
       "Echotools.Logging": {
         "type": "Project"

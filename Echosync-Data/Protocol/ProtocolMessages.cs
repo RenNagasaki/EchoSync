@@ -58,7 +58,7 @@ public sealed record LocationMessage(
 
 public sealed record DialogueEnterMessage(string NpcKey, string EventKey, string Language) : ProtocolMessage;
 
-public sealed record LineMessage(int LineIndex, LineKind Kind, string TextHash) : ProtocolMessage;
+public sealed record LineMessage(int LineIndex, LineKind Kind, string TextHash, string? LineKey = null) : ProtocolMessage;
 
 public sealed record ReadyMessage(int LineIndex, LineKind Kind) : ProtocolMessage;
 

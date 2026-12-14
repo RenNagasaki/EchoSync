@@ -9,4 +9,6 @@ public interface IProtocolCodec
     bool TryDecode(string json, [NotNullWhen(true)] out ProtocolMessage? message, out ErrorCode errorCode);
 
     bool TryDecode(ReadOnlySpan<byte> utf8Json, [NotNullWhen(true)] out ProtocolMessage? message, out ErrorCode errorCode);
+
+    bool TryDecode(ReadOnlySpan<byte> utf8Json, int maxBytes, [NotNullWhen(true)] out ProtocolMessage? message, out ErrorCode errorCode);
 }

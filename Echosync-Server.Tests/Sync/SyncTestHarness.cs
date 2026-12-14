@@ -69,8 +69,9 @@ internal sealed class SyncTestHarness
         string language = "en") =>
         Send(alias, new DialogueEnterMessage(npc, eventKey, language));
 
-    public IReadOnlyList<OutboundMessage> Line(string alias, int index, LineKind kind = LineKind.Line, string hash = "h") =>
-        Send(alias, new LineMessage(index, kind, kind == LineKind.Skip ? "" : hash));
+    public IReadOnlyList<OutboundMessage> Line(string alias, int index, LineKind kind = LineKind.Line, string hash = "h",
+        string? lineKey = null) =>
+        Send(alias, new LineMessage(index, kind, kind == LineKind.Skip ? "" : hash, lineKey));
 
     public IReadOnlyList<OutboundMessage> Ready(string alias, int index, LineKind kind = LineKind.Line) =>
         Send(alias, new ReadyMessage(index, kind));
@@ -88,11 +89,11 @@ internal sealed class SyncTestHarness
 
     public void PlaceInDialogue(string alias, int line, float x = 0, uint world = 1, uint territory = 100,
         uint instance = 0, string npc = "npc:1", string eventKey = "event:1", string language = "en",
-        string hash = "h", LineKind kind = LineKind.Line)
+        string hash = "h", LineKind kind = LineKind.Line, string? lineKey = null)
     {
         Location(alias, x, world: world, territory: territory, instance: instance);
         Enter(alias, npc, eventKey, language);
-        Line(alias, line, kind, hash);
+        Line(alias, line, kind, hash, lineKey);
     }
 
     public string[] Describe(IEnumerable<OutboundMessage> outputs) => outputs.Select(Describe).ToArray();

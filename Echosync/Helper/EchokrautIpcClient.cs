@@ -14,7 +14,7 @@ namespace Echosync.Helper;
 ///
 /// Gracefully degrades to "always false" when Echokraut isn't installed.
 /// </summary>
-public sealed class EchokrautIpcClient
+public sealed class EchokrautIpcClient : IEchokrautIpcClient
 {
     private const string ClickInToolbarIdent = "Echokraut.IsClickInToolbar";
 

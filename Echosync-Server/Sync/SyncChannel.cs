@@ -99,7 +99,7 @@ internal sealed class SyncChannel(string name, ChannelSettings settings, Passwor
                     member.ClearDialogueProgress();
                     break;
                 case LineMessage line:
-                    var position = new LinePosition(line.LineIndex, line.Kind, line.TextHash);
+                    var position = new LinePosition(line.LineIndex, line.Kind, line.TextHash, line.LineKey);
                     if (member.Position == position)
                         break;
                     member.Position = position;
@@ -185,7 +185,7 @@ internal sealed class SyncChannel(string name, ChannelSettings settings, Passwor
         var held = new HashSet<SyncMember>();
         foreach (var group in ComputeGroups())
         {
-            if (!group.Members.TrueForAll(m => m.Ready))
+            if (!group.Members.TrueForAll(m => m.Ready) || group.Waiting.Count > 0)
                 continue;
 
             if (group.Members.Count == 1 && TryHold(group.Members[0], now))
@@ -267,6 +267,7 @@ internal sealed class SyncChannel(string name, ChannelSettings settings, Passwor
         output.Send(member, new ReleaseMessage(position.LineIndex, position.Kind));
         member.Ready = false;
         member.Released = true;
+        member.SkipReleased |= position.Kind == LineKind.Skip;
         member.HoldUntil = null;
         member.HoldNearbyCount = 0;
     }
@@ -281,37 +282,89 @@ internal sealed class SyncChannel(string name, ChannelSettings settings, Passwor
     private List<SyncGroup> ComputeGroups()
     {
         var participants = members.Where(m => m is { Dialogue: not null, Position: not null, Released: false }).ToList();
+        var lineParticipants = participants.Where(m => m.Position!.Value.Kind != LineKind.Skip).ToList();
 
-        var singleLanguage = participants
-            .Where(m => m.Position!.Value.Kind != LineKind.Skip)
-            .GroupBy(m => BaseKey(m))
-            .ToDictionary(g => g.Key, g => g.Select(m => m.Dialogue!.Language).Distinct(StringComparer.Ordinal).Count() == 1);
+        var indexKeys = lineParticipants
+            .Where(m => m.Position!.Value.LineKey is null)
+            .Select(BaseKey)
+            .ToHashSet();
+
+        var mergeTargets = new Dictionary<GroupKey, GroupKey>();
+        foreach (var keyGroup in lineParticipants.Where(m => m.Position!.Value.LineKey is not null).GroupBy(LineKeyGroupKey))
+        {
+            var indexes = keyGroup.Select(m => m.Position!.Value.LineIndex).Distinct().ToList();
+            var target = keyGroup.Key with { LineIndex = indexes[0], LineKey = null };
+            if (indexes.Count == 1 && indexKeys.Contains(target))
+                mergeTargets.Add(keyGroup.Key, target);
+        }
+
+        GroupKey? IndexGroupOf(SyncMember member) => member.Position!.Value.LineKey is null
+            ? BaseKey(member)
+            : mergeTargets.TryGetValue(LineKeyGroupKey(member), out var target) ? target : null;
+
+        var languagesByIndexGroup = new Dictionary<GroupKey, HashSet<string>>();
+        foreach (var member in lineParticipants)
+        {
+            if (IndexGroupOf(member) is not { } indexKey)
+                continue;
+            if (!languagesByIndexGroup.TryGetValue(indexKey, out var languages))
+                languagesByIndexGroup.Add(indexKey, languages = new HashSet<string>(StringComparer.Ordinal));
+            languages.Add(member.Dialogue!.Language);
+        }
 
         var groups = new List<SyncGroup>();
-        var byKey = new Dictionary<GroupKey, SyncGroup>();
+        var byGroupKey = new Dictionary<GroupKey, SyncGroup>();
         foreach (var member in participants)
         {
-            var key = member.Position!.Value.Kind == LineKind.Skip
-                ? new GroupKey(AreaOf(member), null, member.Dialogue!.EventKey, LineKind.Skip, null, null)
-                : BaseKey(member) is var baseKey && singleLanguage[baseKey]
-                    ? baseKey with { TextHash = member.Position.Value.TextHash }
-                    : baseKey;
+            GroupKey groupKey;
+            if (member.Position!.Value.Kind == LineKind.Skip)
+                groupKey = new GroupKey(AreaOf(member), null, member.Dialogue!.EventKey, LineKind.Skip, null, null, null);
+            else if (IndexGroupOf(member) is { } indexKey)
+                groupKey = languagesByIndexGroup[indexKey].Count == 1 ? indexKey with { TextHash = member.Position.Value.TextHash } : indexKey;
+            else
+                groupKey = LineKeyGroupKey(member);
 
-            if (!byKey.TryGetValue(key, out var group))
+            if (!byGroupKey.TryGetValue(groupKey, out var group))
             {
-                group = new SyncGroup(key, []);
-                byKey.Add(key, group);
+                group = new SyncGroup(groupKey, [], []);
+                byGroupKey.Add(groupKey, group);
                 groups.Add(group);
             }
             group.Members.Add(member);
         }
+
+        if (Settings.CutsceneSkip == CutsceneSkipMode.Synced)
+        {
+            foreach (var group in groups.Where(g => g.Key.Kind == LineKind.Skip))
+                group.Waiting.AddRange(SkipWaiting(group));
+        }
         return groups;
+    }
+
+    // Released members still wait: a member released between two Talk boxes has not reached the skip prompt yet.
+    private IEnumerable<SyncMember> SkipWaiting(SyncGroup skipGroup)
+    {
+        var highestIndex = skipGroup.Members.Max(m => m.Position!.Value.LineIndex);
+        var area = AreaOf(skipGroup.Members[0]);
+        var eventKey = skipGroup.Members[0].Dialogue!.EventKey;
+        return members.Where(m =>
+            m is { Dialogue: not null, Position: not null, SkipReleased: false }
+            && m.Position.Value.Kind != LineKind.Skip
+            && m.Position.Value.LineIndex <= highestIndex
+            && m.Dialogue.EventKey == eventKey
+            && AreaOf(m) == area);
     }
 
     private static GroupKey BaseKey(SyncMember member)
     {
         var position = member.Position!.Value;
-        return new GroupKey(AreaOf(member), member.Dialogue!.NpcKey, member.Dialogue.EventKey, position.Kind, position.LineIndex, null);
+        return new GroupKey(AreaOf(member), member.Dialogue!.NpcKey, member.Dialogue.EventKey, position.Kind, position.LineIndex, null, null);
+    }
+
+    private static GroupKey LineKeyGroupKey(SyncMember member)
+    {
+        var position = member.Position!.Value;
+        return new GroupKey(AreaOf(member), member.Dialogue!.NpcKey, member.Dialogue.EventKey, position.Kind, null, null, position.LineKey);
     }
 
     // A member without a location cannot be shown to share world/territory/instance with anyone.
@@ -337,14 +390,18 @@ internal sealed class SyncChannel(string name, ChannelSettings settings, Passwor
     {
         var memberViews = group.Members.ConvertAll(m =>
             new MemberView(m.Id, m.DisplayName, m.Ready, m.Connected, m.Position!.Value.LineIndex));
+        var waitingViews = group.Waiting.ConvertAll(m => new WaitingView(m.Id, m.DisplayName, m.Connected));
         var holder = group.Members.Count == 1 ? group.Members[0] : null;
-        return new GroupView(group.Key, memberViews, holder?.HoldUntil?.ToUnixTimeMilliseconds(), holder?.HoldNearbyCount ?? 0);
+        return new GroupView(group.Key, memberViews, waitingViews, holder?.HoldUntil?.ToUnixTimeMilliseconds(), holder?.HoldNearbyCount ?? 0);
     }
 
     private static GroupStateMessage GroupStateFor(GroupView view, SyncMember recipient) => new(
         recipient.Position!.Value.LineIndex,
         view.Key.Kind,
-        view.Members.ConvertAll(m => new GroupMemberInfo(m.MemberId, m.DisplayName, m.Ready, m.Connected)),
+        [
+            .. view.Members.Select(m => new GroupMemberInfo(m.MemberId, m.DisplayName, m.Ready, m.Connected)),
+            .. view.Waiting.Select(m => new GroupMemberInfo(m.MemberId, m.DisplayName, false, m.Connected)),
+        ],
         view.NearbyCount,
         view.HoldUntil);
 
@@ -362,15 +419,18 @@ internal sealed class SyncChannel(string name, ChannelSettings settings, Passwor
 
     private readonly record struct AreaKey(uint WorldId, uint TerritoryId, uint InstanceId, string? UnlocatedMemberId);
 
-    private readonly record struct GroupKey(AreaKey Area, string? NpcKey, string EventKey, LineKind Kind, int? LineIndex, string? TextHash);
+    private readonly record struct GroupKey(AreaKey Area, string? NpcKey, string EventKey, LineKind Kind, int? LineIndex, string? TextHash, string? LineKey);
 
-    private sealed record SyncGroup(GroupKey Key, List<SyncMember> Members);
+    private sealed record SyncGroup(GroupKey Key, List<SyncMember> Members, List<SyncMember> Waiting);
 
     private readonly record struct MemberView(string MemberId, string DisplayName, bool Ready, bool Connected, int LineIndex);
 
-    private sealed record GroupView(GroupKey Key, List<MemberView> Members, long? HoldUntil, int NearbyCount)
+    private readonly record struct WaitingView(string MemberId, string DisplayName, bool Connected);
+
+    private sealed record GroupView(GroupKey Key, List<MemberView> Members, List<WaitingView> Waiting, long? HoldUntil, int NearbyCount)
     {
         public bool SameAs(GroupView other) =>
-            HoldUntil == other.HoldUntil && NearbyCount == other.NearbyCount && Members.SequenceEqual(other.Members);
+            HoldUntil == other.HoldUntil && NearbyCount == other.NearbyCount
+            && Members.SequenceEqual(other.Members) && Waiting.SequenceEqual(other.Waiting);
     }
 }

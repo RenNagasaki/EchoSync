@@ -11,9 +11,10 @@
 - [x] Server bugs fixed (stdin busy loop, timer leak, zone-blind proximity, channel creation race)
 
 ## M2: Client core
-- [ ] Echosync.Core client state machine with tests (fail-open, choice barrier, manual continue, catch-up)
-- [ ] ClientWebSocket transport with reconnect and version handshake
-- [ ] Game adapter: Talk, choices, cutscene skip, stable NPC and line identity
+- [x] Echosync.Core client state machine with tests (fail-open, choice barrier, manual continue, catch-up)
+- [x] ClientWebSocket transport with reconnect and version handshake
+- [x] Game adapter: Talk, choices, cutscene skip, stable NPC and line identity
+- [x] Protocol v2: lineKey grouping and synced skip barrier on the server
 
 ## M3: Native UI (KamiToolKit)
 - [ ] Single-page main window with connection status

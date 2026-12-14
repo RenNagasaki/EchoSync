@@ -1,8 +1,7 @@
 using System;
 using System.Numerics;
 using System.Text;
-using Echosync.DataClasses;
-using Echosync.Helper;
+using Echosync.Core.Sync;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Dalamud.Plugin.Services;
 using KamiToolKit.Services.Controllers;
@@ -13,18 +12,15 @@ namespace Echosync.Windows.Native;
 
 public sealed unsafe class ReadyStateTalkController : IDisposable
 {
-    private readonly Configuration _configuration;
-    private readonly SyncClientHelper _syncClient;
+    private readonly ISyncClient _syncClient;
 
     private readonly AddonController _talkController;
     private TextNode? _readyText;
 
     public ReadyStateTalkController(
-        Configuration configuration,
-        SyncClientHelper syncClient,
+        ISyncClient syncClient,
         IFramework framework)
     {
-        _configuration = configuration;
         _syncClient = syncClient;
 
         _talkController = new AddonController
@@ -59,14 +55,15 @@ public sealed unsafe class ReadyStateTalkController : IDisposable
     {
         if (_readyText == null) return;
 
-        if (!_syncClient.Connected || !addon->IsVisible || _syncClient.SyncGroup.TotalCount <= 0)
+        var state = _syncClient.State;
+        if (state.Status != SyncConnectionStatus.Joined || !addon->IsVisible || state.OwnGroup is not { Total: > 0 } group)
         {
             _readyText.IsVisible = false;
             return;
         }
 
-        var totalCount = _syncClient.SyncGroup.TotalCount;
-        var readyCount = _syncClient.SyncGroup.ReadyCount;
+        var totalCount = group.Total;
+        var readyCount = group.ReadyCount;
 
         // Position next to the advance cursor at bottom-right of the Talk addon
         var rootNode = addon->RootNode;

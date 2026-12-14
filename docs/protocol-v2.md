@@ -34,8 +34,11 @@ Every message is a JSON object with a string discriminator `type`; all other fie
 - Numbers: `int` = 32-bit signed, `uint` = 32-bit unsigned (negative is a `badMessage`), `float` = 32-bit IEEE,
   unix ms = 64-bit signed integer.
 - Decoding outcome: a message is either decoded completely or rejected as `badMessage`. Reasons: invalid JSON, not a
-  JSON object, unknown or missing `type`, over 4 KiB (measured in UTF-8 bytes), missing required field, wrong field
-  type, `npcKey`, `eventKey`, `textHash` or `language` longer than 64 characters.
+  JSON object, unknown or missing `type`, over the size limit (measured in UTF-8 bytes), missing required field, wrong
+  field type, `npcKey`, `eventKey`, `textHash` or `language` longer than 64 characters, `lineKey` present but empty or
+  longer than 64 characters.
+- Size limit: client messages at most 4 KiB (enforced by the server). Server messages are decoded by the client with a
+  64 KiB limit, because `members` and `groupState` of large channels exceed 4 KiB.
 
 ## Messages
 
@@ -50,11 +53,11 @@ All JSON objects with `type`; strings unless noted.
 | C->S | `leave` | - |
 | C->S | `location` | `worldId`, `territoryId`, `instanceId` (uint), `x`, `y`, `z` (float); sent on change at most 2/s and at least every 2 s while joined |
 | C->S | `dialogueEnter` | `npcKey`, `eventKey`, `language` |
-| C->S | `line` | `lineIndex` (int), `kind` (`line`|`choice`|`skip`), `textHash` (empty for `skip`) |
+| C->S | `line` | `lineIndex` (int), `kind` (`line`|`choice`|`skip`), `textHash` (empty for `skip`), `lineKey` (optional, 1-64 characters, language-independent line identity) |
 | C->S | `ready` | `lineIndex`, `kind` (`line`|`choice`|`skip`) |
 | C->S | `continueWithoutWaiting` | `lineIndex`, `kind` |
 | C->S | `dialogueExit` | - |
-| C->S | `ping` | - (every 15 s when nothing else was sent) |
+| C->S | `ping` | - (when no server message was received for 15 s) |
 | S->C | `members` | `members`: [`memberId`, `displayName`, `connected` (bool)] |
 | S->C | `groupState` | `lineIndex`, `kind`, `members`: [`memberId`, `displayName`, `ready`, `connected`], `holdUntil` (optional, unix ms), `nearbyCount` (int) |
 | S->C | `release` | `lineIndex`, `kind` |
@@ -104,9 +107,9 @@ In `settings`, `cutsceneSkip` is required when `settings` is present. In `ready`
 {"type":"dialogueEnter","npcKey":"npc:1003","eventKey":"event:66045","language":"de"}
 ```
 
-`line` (C->S); for `kind` `skip` the `textHash` is `""`
+`line` (C->S); for `kind` `skip` the `textHash` is `""`; `lineKey` only when the client resolved one
 ```json
-{"type":"line","lineIndex":3,"kind":"line","textHash":"ab12cd"}
+{"type":"line","lineIndex":3,"kind":"line","textHash":"ab12cd","lineKey":"0F1E2D3C4B5A6978"}
 ```
 
 `ready` (C->S)
@@ -197,10 +200,19 @@ resumes); idle close after 45 s without any client message.
 ## Sync semantics (normative)
 
 - Participants of a dialogue = joined members with equal `worldId`, `territoryId`, `instanceId`, `npcKey`, `eventKey`
-  in a dialogue. A member's current position = its last `line` (`lineIndex`, `kind`, `textHash`).
-- Group = participants with equal `lineIndex` and `kind`, excluding released members (below). If all of them report
-  the same `language`, members with a different `textHash` form their own group; with mixed languages only
-  `lineIndex` and `kind` count.
+  in a dialogue. A member's current position = its last `line` (`lineIndex`, `kind`, `textHash`, `lineKey`).
+- Groups exclude released members (below). A participant whose position has a `lineKey` belongs to the key group
+  (`kind`, `lineKey`) of its dialogue regardless of `lineIndex` and language. A participant without `lineKey` belongs to
+  the index group (`lineIndex`, `kind`); if all members of that index group report the same `language`, members with a
+  different `textHash` form their own group, with mixed languages only `lineIndex` and `kind` count.
+- Mixed key presence: a key group whose members all share one `lineIndex` merges into the index group of the
+  participants without `lineKey` on that `lineIndex`/`kind`, when such a group exists (both within the same world,
+  territory, instance, `npcKey` and `eventKey`).
+- Rejoin after diverging branches is voluntary: the server never holds a member that is ahead. Members on branches of
+  different length meet again in a key group when the ahead member is still unreleased on a shared line when the
+  others reach it; an ahead member that readies first is released alone and stays ahead. Members with different
+  client languages split at the end of a line whose number of Talk boxes differs per language.
+- `ready`, `continueWithoutWaiting`, `release` and `groupState` always use the receiving member's own `lineIndex`.
 - `ready` whose `lineIndex`/`kind` differs from the member's current position is stale and ignored (no error).
   Otherwise it sets ready on (member, kind, lineIndex).
 - Ready is cleared for every member included in a `release`, when the member reports a new `line`, and on
@@ -218,7 +230,7 @@ resumes); idle close after 45 s without any client message.
   proximity range of the requester with a location not older than 5 s, the release is held until `holdUntil` =
   now + window (`groupState.holdUntil`, `nearbyCount`). It ends with release when the window elapses or no such
   member remains; it ends without release when one of them joins the group (normal barrier then). Later lines never
-  hold: a newcomer always starts at line 0 and could not join a later line's group.
+  hold.
 - No timer ever releases a member or removes a member from a group, apart from the start hold release above and the
   removal of a channel without connected members.
 - `continueWithoutWaiting` from a ready member with matching position: `release` to all ready members of its group;
@@ -229,18 +241,76 @@ resumes); idle close after 45 s without any client message.
   which the disconnected member is simply behind). `join` with its `resumeToken` restores the same `memberId`
   (`resumed: true`) as long as the channel exists. The server then sends the current `groupState` and, if the member
   was released and has not reported a new position since, that `release` again (the client ignores a release that
-  does not match its current position). The client re-sends `location`, `dialogueEnter`, `line` and `ready` of its
-  current state; repeated identical messages are no-ops. On `leave`/`dialogueExit` the member leaves its groups and
+  does not match its current position). After every `joined` the client re-sends `location`, then `dialogueEnter` and
+  its current `line` (or `dialogueExit` when it is in no dialogue), never `ready`; repeated identical messages are no-ops. On `leave`/`dialogueExit` the member leaves its groups and
   those are re-evaluated. A channel with no connected member for 120 s is removed together with its disconnected
   members (resource cleanup; no connected member is waiting then).
 - Skip: when the skip prompt of a cutscene appears, the client reports it as its position with `line kind=skip`
   (`lineIndex` = its current counter, empty `textHash`). Skip groups = members with position kind `skip` and equal
-  `worldId`, `territoryId`, `instanceId`, `eventKey`; `npcKey` and `lineIndex` are ignored for them, members on a Talk
-  line are not in a skip group. In a `synced` channel skip is a barrier like a line (`ready kind=skip`, release when
-  all are ready, continue-without-waiting applies). In a `free` channel the client does not report skip positions;
+  `worldId`, `territoryId`, `instanceId`, `eventKey`; `npcKey` and `lineIndex` are ignored for them. In a `synced`
+  channel skip is a barrier: a skip group also has a waiting list of the participants of the same world, territory,
+  instance and `eventKey` whose position is a Talk or choice line (released on it or not) with a `lineIndex` not
+  greater than the highest `lineIndex` of the skip members (a higher index counts as past the cutscene), excluding
+  members released from a skip position in that `eventKey` since their last `dialogueEnter`/`dialogueExit`. The skip
+  group is released when all its members are ready (`ready kind=skip`) and the waiting list is empty. Waiting
+  participants are listed in the skip group's `groupState` with `ready: false`, receive only their own line group's
+  `groupState`, stay in their line group and are never released by the skip group. Continue-without-waiting from a
+  ready skip member releases the ready skip members only. Members in a dialogue without a reported line do not wait. In a `free` channel the client does not report skip positions;
   if it sends `ready kind=skip`, the server answers `release` with that `lineIndex` and `kind` at once. After a free
   skip the line counters of the members may differ for the rest of that event; they meet again at the next event
   (counters are per `eventKey`, defined by the client in M2).
 
 Decided values (developer, 2026-12-13): proximity range 10 yalms Euclidean (x, y, z) around the requesting member's
 last location; start hold window 5 s; location staleness 5 s; empty-channel removal 120 s; synced skip = barrier.
+
+## Client behaviour (normative for the Echosync plugin)
+
+Implemented in `Echosync.Core` (`Transport/`, `Sync/`, `Identity/`, `Game/`); the plugin adapter in `Echosync/Game`
+only reads and writes game memory.
+
+Keys:
+- `eventKey` = `event:<id>` with the decimal `EventId.Id` of `EventFramework.EventState1`, falling back to
+  `EventState2`, else `event:none`. A change of the event id during a dialogue is a new `dialogueEnter`.
+- `npcKey` = `npc:<BaseId>` (ENpcBase id) of the event object, else of the target, else `npc:none`. Never the
+  client-local `GameObjectId`. Territory is part of the participant rule, so it is not part of the key.
+- `language` = `de`, `en`, `fr` or `ja` from the client language.
+
+Line identity (`Echosync.Core/Identity/LineIdentity.cs`):
+- Normalization: drop `\r`/`\n`, remove soft hyphens, trim, collapse whitespace runs, then replace the local
+  character's full name, last name, first name by `<pc>` (ordinal; a match counts when the neighbouring characters are
+  not ASCII letters or digits).
+- `textHash` = first 16 uppercase hex characters of SHA-256 over UTF-8 `text:<normalized text>`; for a choice the
+  normalized option texts are joined by `\n`; empty for `skip`.
+- Row key = `<sheet>/<rowId>` (DefaultTalk: `DefaultTalk/<rowId>/<column>`, one column per Talk box) of the Excel
+  row the displayed text comes from, found by evaluating the candidate rows of
+  the event for the local character and matching the normalized text (unique exact match, else unique containment for a
+  row spread over several Talk boxes); a choice needs every option resolved, keys joined by `\n`.
+- `lineKey` = first 16 uppercase hex characters of SHA-256 over UTF-8 `key:<rowKey>#<n>`; `n` counts earlier separate
+  runs of the same row key in this dialogue (consecutive boxes of one row share `n`; a key-less line inside a run does
+  not end it); omitted when no row key was found.
+
+Line counter: reset to 0 on every `dialogueEnter`; each reported position takes the next index. A skip in a `free`
+channel is not reported and consumes no index. Counting continues while disconnected.
+
+Connection:
+- URL: configured base, `http`/`https` mapped to `ws`/`wss`, trailing `/` removed, `/ws` appended unless present.
+- `hello` first; `welcome` with protocol 2 within 10 s, else the attempt fails. `ping` when no server message arrived
+  for 15 s; the connection is dead 15 s after an unanswered ping.
+- Reconnect backoff 1, 2, 5, 10, 30 s (then 30 s), +-20 % jitter, reset after a successful handshake. No reconnect
+  after `protocolMismatch`, close 1008, close 4001, the close after a sent `leave`, a requested stop, or an invalid URL.
+- After every `joined` the client sends `location`, then `dialogueEnter` + current `line` (or `dialogueExit` outside a
+  dialogue), never `ready`. The resume token is used only to rejoin the same channel.
+- A deliberate disconnect (button, disable, unload, server change) sends `leave`; the transport flushes it and closes
+  with 1000 within 2 s even when the plugin is disposed. Crashes and network loss keep the member (no `leave`).
+- `location` on change at most 2/s and at least every 2 s while joined.
+
+Advance and fail-open:
+- The player's advance is held only while joined and connected: the client sends `ready` and waits for the matching
+  `release`. Not joined, disconnected, or a skip in a `free` channel proceeds at once.
+- While holding, transport loss, a deliberate disconnect or disposal releases the hold at once. `notReady`/`notJoined`
+  triggers one state sync plus `ready`; a second one releases the hold. A new line, a new enter, an exit or a
+  cancelled skip prompt end the hold without advancing.
+- A repeated advance while holding is ignored. `/es continue` sends `continueWithoutWaiting` for the held position.
+- Known limitations: a `ready` the server ignores without an error is not detected (use `/es continue`); after Yes
+  then No on a synced skip prompt the member stays ready on the server; a restarted server re-creates a channel with
+  the settings of the first rejoining member.

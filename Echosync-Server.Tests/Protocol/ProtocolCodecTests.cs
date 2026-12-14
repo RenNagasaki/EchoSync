@@ -363,6 +363,53 @@ public class ProtocolCodecTests
         AssertBadMessage($$"""{"type":"line","lineIndex":0,"kind":"line","textHash":"{{new string('a', 65)}}"}""");
     }
 
+    [Fact]
+    public void Line_WithLineKey_EncodesExactJson_AndRoundTrips()
+    {
+        var message = new LineMessage(9, LineKind.Line, "ab12cd", "0F1E2D3C4B5A6978");
+
+        Assert.Equal("""{"type":"line","lineIndex":9,"kind":"line","textHash":"ab12cd","lineKey":"0F1E2D3C4B5A6978"}""", codec.Encode(message));
+        Assert.Equal("0F1E2D3C4B5A6978", RoundTrip(message).LineKey);
+    }
+
+    [Fact]
+    public void Line_WithoutLineKey_DecodesToNull()
+    {
+        Assert.True(codec.TryDecode("""{"type":"line","lineIndex":1,"kind":"line","textHash":"h"}""", out var decoded, out _));
+        Assert.Null(Assert.IsType<LineMessage>(decoded).LineKey);
+    }
+
+    [Fact]
+    public void Decode_EmptyLineKey_IsBadMessage()
+    {
+        AssertBadMessage("""{"type":"line","lineIndex":0,"kind":"line","textHash":"h","lineKey":""}""");
+    }
+
+    [Theory]
+    [InlineData(64, true)]
+    [InlineData(65, false)]
+    public void Decode_LineKeyLength_AllowsAtMost64Characters(int length, bool expected)
+    {
+        var json = $$"""{"type":"line","lineIndex":0,"kind":"line","textHash":"h","lineKey":"{{new string('k', length)}}"}""";
+
+        Assert.Equal(expected, codec.TryDecode(json, out _, out _));
+    }
+
+    [Fact]
+    public void Decode_FiveKibGroupState_FailsWithClientLimit_AndSucceedsWithServerLimit()
+    {
+        var members = Enumerable.Range(0, 60)
+            .Select(i => new GroupMemberInfo($"member-{i:D3}", $"Display name {i:D3}", i % 2 == 0, true))
+            .ToList();
+        var bytes = Encoding.UTF8.GetBytes(codec.Encode(new GroupStateMessage(2, LineKind.Line, members, 0)));
+        Assert.InRange(bytes.Length, 5 * 1024, ProtocolLimits.MaxServerMessageBytes);
+
+        Assert.False(codec.TryDecode(bytes, out _, out var errorCode));
+        Assert.Equal(ErrorCode.BadMessage, errorCode);
+        Assert.True(codec.TryDecode(bytes, ProtocolLimits.MaxServerMessageBytes, out var decoded, out _));
+        Assert.Equal(60, Assert.IsType<GroupStateMessage>(decoded).Members.Count);
+    }
+
     private static string PaddedHello(int totalBytes)
     {
         const string head = "{\"type\":\"hello\",\"protocol\":2,\"clientVersion\":\"";

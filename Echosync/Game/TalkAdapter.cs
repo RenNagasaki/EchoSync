@@ -3,6 +3,7 @@ using Dalamud.Game.Addon.Lifecycle.AddonArgTypes;
 using Dalamud.Plugin.Services;
 using Echosync.Core;
 using Echosync.Core.Game;
+using Echosync.Core.Presentation;
 using Echosync.Core.Sync;
 using Echosync.Data.Protocol;
 using Echosync.Helper;
@@ -24,6 +25,7 @@ public sealed unsafe class TalkAdapter : ITalkAdapter
     private readonly IAddonLifecycle _addonLifecycle;
     private readonly IGameGui _gameGui;
     private readonly IEchokrautIpcClient _echokraut;
+    private readonly IOwnWindowHitTest _ownWindows;
     private readonly ICoreLog _log;
     private readonly PendingAdvance _pending = new();
 
@@ -41,6 +43,7 @@ public sealed unsafe class TalkAdapter : ITalkAdapter
         IAddonLifecycle addonLifecycle,
         IGameGui gameGui,
         IEchokrautIpcClient echokraut,
+        IOwnWindowHitTest ownWindows,
         ICoreLog log)
     {
         _client = client;
@@ -50,6 +53,7 @@ public sealed unsafe class TalkAdapter : ITalkAdapter
         _addonLifecycle = addonLifecycle;
         _gameGui = gameGui;
         _echokraut = echokraut;
+        _ownWindows = ownWindows;
         _log = log;
 
         _client.AdvanceReleased += _pending.OnReleased;
@@ -111,9 +115,11 @@ public sealed unsafe class TalkAdapter : ITalkAdapter
         _client.ShowLine(new LineInput(LineKind.Line, [text], _candidates.GetCandidates(dialogue)));
     }
 
+    // The own-window guard runs before the dialogue check: a click meant for an own window must never
+    // advance Talk, also outside a synced dialogue.
     private void OnPreReceiveEvent(AddonEvent type, AddonArgs args)
     {
-        if (_tracker.Current == null || args is not AddonReceiveEventArgs eventArgs)
+        if (args is not AddonReceiveEventArgs eventArgs)
             return;
 
         var eventData = (AtkEventData*)eventArgs.AtkEventData;
@@ -134,10 +140,14 @@ public sealed unsafe class TalkAdapter : ITalkAdapter
             return;
         }
 
-        if (eventArgs.PreventOriginalRequested)
+        var clickDecision = isClick ? DecideClick(eventData) : TalkClickDecision.ApplyAdvanceRule;
+        if (clickDecision == TalkClickDecision.IgnoreAndSuppress)
+        {
+            eventArgs.PreventOriginal();
             return;
+        }
 
-        if (isClick && _echokraut.IsClickInEchokrautToolbar(eventData->MouseData.PosX, eventData->MouseData.PosY))
+        if (_tracker.Current == null || eventArgs.PreventOriginalRequested || clickDecision == TalkClickDecision.PassThrough)
             return;
 
         if (_client.RequestAdvance() == AdvanceDecision.Proceed)
@@ -150,6 +160,12 @@ public sealed unsafe class TalkAdapter : ITalkAdapter
         if (_client.State.CurrentPosition is { } position)
             _pending.Hold(position);
     }
+
+    private TalkClickDecision DecideClick(AtkEventData* eventData) =>
+        TalkClickPolicy.Decide(
+            new ScreenPoint(eventData->MouseData.PosX, eventData->MouseData.PosY),
+            _ownWindows.GetOwnRectangles(),
+            click => _echokraut.IsClickInEchokrautToolbar((int)click.X, (int)click.Y));
 
     private void OnPostRefresh(AddonEvent type, AddonArgs args) => _refreshed = true;
 

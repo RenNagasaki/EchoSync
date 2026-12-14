@@ -28,6 +28,9 @@ public sealed record MemberInfo(string MemberId, string DisplayName, bool Connec
 
 public sealed record GroupMemberInfo(string MemberId, string DisplayName, bool Ready, bool Connected);
 
+// LineIndex is null while the member has no reported line; it is that member's own counter.
+public sealed record OtherParticipantInfo(string MemberId, string DisplayName, bool Connected, bool Released, int? LineIndex = null);
+
 public sealed record HelloMessage(int Protocol, string ClientVersion) : ProtocolMessage;
 
 public sealed record WelcomeMessage(int Protocol, string ServerVersion) : ProtocolMessage;
@@ -75,7 +78,8 @@ public sealed record GroupStateMessage(
     LineKind Kind,
     IReadOnlyList<GroupMemberInfo> Members,
     int NearbyCount,
-    long? HoldUntil = null) : ProtocolMessage;
+    long? HoldUntil = null,
+    IReadOnlyList<OtherParticipantInfo>? Others = null) : ProtocolMessage;
 
 public sealed record ReleaseMessage(int LineIndex, LineKind Kind) : ProtocolMessage;
 

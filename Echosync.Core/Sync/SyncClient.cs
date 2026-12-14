@@ -410,7 +410,8 @@ public sealed class SyncClient : ISyncClient
             return;
 
         var holdUntil = m.HoldUntil is { } ms ? DateTimeOffset.FromUnixTimeMilliseconds(ms) : (DateTimeOffset?)null;
-        ownGroup = new GroupSummary(m.Members.Count(member => member.Ready), m.Members.Count, holdUntil, m.Members);
+        ownGroup = new GroupSummary(
+            m.Members.Count(member => member.Ready), m.Members.Count, holdUntil, m.Members, m.NearbyCount, m.Others ?? []);
     }
 
     private void OnRelease(ReleaseMessage m)
@@ -420,6 +421,7 @@ public sealed class SyncClient : ISyncClient
 
         var released = heldPosition;
         EndHold();
+        ownGroup = null;
         Publish();
         AdvanceReleased?.Invoke(released);
     }
@@ -589,6 +591,7 @@ public sealed class SyncClient : ISyncClient
             return;
 
         EndHold();
+        ownGroup = null;
         Publish();
         AdvanceReleased?.Invoke(released);
     }

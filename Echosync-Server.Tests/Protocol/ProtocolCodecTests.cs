@@ -220,6 +220,48 @@ public class ProtocolCodecTests
     }
 
     [Fact]
+    public void GroupState_WithOthers_EncodesExactJson_AndRoundTrips()
+    {
+        var message = new GroupStateMessage(
+            3,
+            LineKind.Line,
+            [new GroupMemberInfo("m1", "Alice", true, true)],
+            0,
+            Others: [new OtherParticipantInfo("m3", "Carol", true, false, 1), new OtherParticipantInfo("m4", "Dave", false, true)]);
+
+        Assert.Equal(
+            """{"type":"groupState","lineIndex":3,"kind":"line","members":[{"memberId":"m1","displayName":"Alice","ready":true,"connected":true}],"nearbyCount":0,"others":[{"memberId":"m3","displayName":"Carol","connected":true,"released":false,"lineIndex":1},{"memberId":"m4","displayName":"Dave","connected":false,"released":true}]}""",
+            codec.Encode(message));
+        var decoded = RoundTrip(message);
+        Assert.Equal(
+            [new OtherParticipantInfo("m3", "Carol", true, false, 1), new OtherParticipantInfo("m4", "Dave", false, true, null)],
+            decoded.Others);
+    }
+
+    [Fact]
+    public void GroupState_WithEmptyOthers_EncodesAnEmptyArray_AndRoundTrips()
+    {
+        var message = new GroupStateMessage(0, LineKind.Skip, [new GroupMemberInfo("m1", "A", false, true)], 0, Others: []);
+
+        Assert.Equal(
+            """{"type":"groupState","lineIndex":0,"kind":"skip","members":[{"memberId":"m1","displayName":"A","ready":false,"connected":true}],"nearbyCount":0,"others":[]}""",
+            codec.Encode(message));
+        Assert.Equal(new List<OtherParticipantInfo>(), RoundTrip(message).Others);
+    }
+
+    [Fact]
+    public void GroupState_WithoutOthers_OmitsTheField_AndDecodesItAsNull()
+    {
+        const string json = """{"type":"groupState","lineIndex":4,"kind":"choice","members":[],"nearbyCount":2}""";
+
+        Assert.True(codec.TryDecode(json, out var decoded, out _));
+        var message = Assert.IsType<GroupStateMessage>(decoded);
+        Assert.Null(message.Others);
+        Assert.Equal(2, message.NearbyCount);
+        Assert.DoesNotContain("others", codec.Encode(new GroupStateMessage(4, LineKind.Choice, [], 2)), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Release_RoundTrips()
     {
         var decoded = RoundTrip(new ReleaseMessage(9, LineKind.Choice));

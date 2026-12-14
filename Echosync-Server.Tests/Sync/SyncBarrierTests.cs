@@ -75,7 +75,12 @@ public class SyncBarrierTests
 
         var outputs = h.Ready("c", 2);
 
-        Assert.Equal(["c release 2 Line"], h.Describe(outputs));
+        Assert.Equal(
+        [
+            "c release 2 Line",
+            "a groupState 3 Line [a:-C b:-C] nearby=0 hold=none",
+            "b groupState 3 Line [a:-C b:-C] nearby=0 hold=none",
+        ], h.Describe(outputs));
     }
 
     [Fact]
@@ -90,7 +95,12 @@ public class SyncBarrierTests
         var matching = h.Line("c", 3);
         var allReady = new[] { h.Ready("a", 3), h.Ready("b", 3), h.Ready("c", 3) };
 
-        Assert.Equal(["c groupState 2 Line [c:-C] nearby=0 hold=none"], h.Describe(catchUpStep));
+        Assert.Equal(
+        [
+            "a groupState 3 Line [a:-C b:-C] nearby=0 hold=none",
+            "b groupState 3 Line [a:-C b:-C] nearby=0 hold=none",
+            "c groupState 2 Line [c:-C] nearby=0 hold=none",
+        ], h.Describe(catchUpStep));
         Assert.Equal(
         [
             "a groupState 3 Line [a:-C b:-C c:-C] nearby=0 hold=none",
@@ -152,7 +162,7 @@ public class SyncBarrierTests
 
         var outputs = h.Ready("a", 1);
 
-        Assert.Equal(["a release 1 Line"], h.Describe(outputs));
+        Assert.Equal(["a release 1 Line", "b groupState 1 Line [b:-C] nearby=0 hold=none"], h.Describe(outputs));
     }
 
     [Fact]
@@ -202,7 +212,7 @@ public class SyncBarrierTests
         var lineReady = h.Ready("a", 4);
         var choiceReady = h.Ready("b", 4, LineKind.Choice);
 
-        Assert.Equal(["a release 4 Line"], h.Describe(lineReady));
+        Assert.Equal(["a release 4 Line", "b groupState 4 Choice [b:-C] nearby=0 hold=none"], h.Describe(lineReady));
         Assert.Equal(["b release 4 Choice"], h.Describe(choiceReady));
     }
 
@@ -304,7 +314,7 @@ public class SyncBarrierTests
         var line = h.Line("a", 2);
 
         Assert.Equal(["b groupState 2 Line [b:-C] nearby=0 hold=none"], h.Describe(enter));
-        Assert.Empty(back);
+        Assert.Equal(["b groupState 2 Line [b:-C] nearby=0 hold=none"], h.Describe(back));
         Assert.Equal(
         [
             "a groupState 2 Line [a:-C b:-C] nearby=0 hold=none",

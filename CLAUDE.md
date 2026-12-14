@@ -43,8 +43,15 @@ Inherits all conventions from the parent `../CLAUDE.md`.
   or an ATK event), `LineCandidateSource` (quest/CustomTalk/DefaultTalk sheet rows evaluated with
   `ISeStringEvaluator`, cached per eventKey), `LocationReader`, `DalamudCoreLog`. `Plugin.cs` wires everything by
   constructor injection; `IFramework.Update` runs tracker, adapters, `UpdateLocation`, then `ISyncClient.Pump()`.
-  Unload: adapters, `Disconnect()`, `Dispose()` (transport flushes `leave` in the background). `/es continue` =
-  continue without waiting. Config `DisplayName`/`CutsceneSkip` have no UI until M3.
+  `Windows/Native/` (M3, KamiToolKit only, all decisions from `Echosync.Core/Presentation`): `MainWindow` (single page;
+  inputs feed `ConnectionSettingsEditor` on Enter, unfocus or Connect/Apply, never per keystroke; fixed node pools,
+  no dropdown; DEBUG fake member section in `MainWindow.Debug.cs`), `LogWindow` (only data rows rebuilt),
+  `SyncOverlayController` + `SyncOverlayPanel` (Talk, and SelectYesno only when `ISkipPromptAdapter.IsSkipPrompt`;
+  fixed pool of 8 rows, icons in `OverlayIcons`), `OwnWindowHitTest` (own windows + overlay button -> `TalkAdapter`
+  suppresses those clicks via `TalkClickPolicy`). Commands: `/es` main window, `/es log`, `/es continue`.
+  Unload: framework/UiBuilder/command handlers off, windows `Close()`, adapters, tracker, overlay, `Disconnect()`,
+  client `Dispose()` (DEBUG: `MirroringSyncClient` makes the fake member leave; the transport flushes `leave` in the
+  background), windows `Dispose()`, KamiToolKit.
 - `Echosync.Core/` - plain `net10.0`, no Dalamud; all client decisions live here:
   - `Transport/` - `WebSocketSyncTransport` (`ClientWebSocket`, hello/welcome, single send loop, inbox drained by the
     consumer, generation numbers, ping after 15 s server silence, backoff 1/2/5/10/30 s, graceful close on dispose).
@@ -52,8 +59,17 @@ Inherits all conventions from the parent `../CLAUDE.md`.
     fail-open rules, state sync after every `joined`, line counter and row-key occurrence.
   - `Identity/` - `LineIdentity` (normalization, `textHash`, row key resolution, `lineKey`).
   - `Game/` - pure game rules (`DialogueSessionRules`, `TalkLineDetector`, `DialogueKeys`).
+  - `Presentation/` - UI decisions as tested plain classes returning `UiText` (Loc key + args, resolved via
+    `Loc.S`/`Loc.F`): `ConnectionStatusView`, `MemberListView`, `SyncOverlayView`, `ConnectionSettingsEditor`
+    (active options = stored config; apply precedence server > channel > name/password rejoin > skip-only save),
+    `WindowHitTest`, `TalkClickPolicy`. Each view has `AllKeys`.
+  - `Localization/Loc.cs` - all translations (de/fr/ja, `\u` escapes, `{n}` placeholders); `LocCoverageTests` fails
+    on a missing translation or placeholder mismatch. Exempt: the DEBUG fake member strings (English literals).
+  - `Debugging/` (`#if DEBUG` only, also its tests) - `FakeMember` + `MirroringSyncClient`: a second in-process member
+    mirroring the own dialogue for solo barrier tests; absent from Release builds.
 - `Echosync.Core.Tests/` - xunit: unit tests per folder (`Support/TestClock` + `FakeTransport`) and `Integration/`
-  (real transport + `SyncClient` against `EchosyncServerHost` on port 0).
+  (real transport + `SyncClient` against `EchosyncServerHost` on port 0; `IntegrationClient` takes an optional
+  `ISyncClient` wrap, used by the DEBUG fake member test).
 - `Echosync-Data/` - shared contracts. `Protocol/` holds protocol v2: message records, source-generated
   `ProtocolJsonContext`, `ProtocolCodec` (flat JSON with `type` discriminator, 4 KiB limit for client messages, the
   client decodes server messages with 64 KiB, `badMessage` on any malformed input), `ProtocolLimits`, close codes.
@@ -63,6 +79,7 @@ Inherits all conventions from the parent `../CLAUDE.md`.
     ordinal name order). Outputs are enqueued to `ISyncClient`s under the channel lock in engine order.
     Rule constants in `SyncConstants`; the empty-channel delay in `SyncEngineOptions`. Groups by `lineKey`
     (language-independent) or by `lineIndex`; synced skip groups have a `Waiting` list of event participants.
+    `groupState.others` lists the same-dialogue participants outside a group (re-sent when that list changes).
   - `Hosting/` - Kestrel host (`EchosyncServerHost.Build`), `/ws` endpoint, `/main` closes v1 clients with 1008,
     `ProtocolSession` enforces the connection rules, `WebSocketConnection` = bounded send queue + idle close,
     `JoinThrottle` per client IP, forwarded headers only from configured proxies, 1 s `SyncTickService`,
@@ -86,6 +103,18 @@ Inherits all conventions from the parent `../CLAUDE.md`.
 - SelectYesno during `OccupiedInCutSceneEvent`/`WatchingCutscene` is the skip prompt (params Yes 0 / No 1); Talk raises
   PostRefresh per box; choice options are filled at PostSetup.
 - Non-101 upgrade detection against the real 0.10 server / reverse proxy.
+
+## M3 UI checks for M4 (unverified, built without game access)
+- Overlay placement above Talk and SelectYesno (overlap with the Echokraut toolbar, clipping); icon ids in
+  `OverlayIcons` (60081/60082/61502 are guesses).
+- The overlay Continue button neither advances Talk nor answers SelectYesno, and does call continue; clicks in the
+  main and log windows over Talk never advance it, at HUD scale 100 % and above (right/bottom strip).
+- Skip-prompt overlay only on the cutscene skip prompt (not teleport/discard), also when SelectYesno is open at load;
+  choices show the Talk overlay only while Talk is visible.
+- Unload with both windows open and a focused input, and while Talk is open; Echosync has no close-wait or focus
+  guard like Echokraut's `NativeWindowManager` (add one if this crashes).
+- Inputs: text typed without Enter then Connect/Apply; Revert restores the inputs; log tab switch and filters;
+  error text wrapping and member list with 24+ members.
 
 ## Git-Remotes
 - `origin` → privates GitLab, Projekt `echotools/echosync` (Hauptremote, hierhin pushen).

@@ -4,15 +4,19 @@ using Dalamud.Game.Command;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 using Echosync.Core;
+#if DEBUG
+using Echosync.Core.Debugging;
+#endif
 using Echosync.Core.Game;
 using Echosync.Core.Identity;
+using Echosync.Core.Presentation;
 using Echosync.Core.Sync;
 using Echosync.Core.Transport;
 using Echosync.Data.Protocol;
 using Echosync.DataClasses;
 using Echosync.Game;
 using Echosync.Helper;
-using Echosync.Localization;
+using Echosync.Core.Localization;
 using Echosync.Windows.Native;
 using Echotools.Logging.Services;
 using KamiToolKit;
@@ -25,6 +29,7 @@ public sealed class Plugin : IDalamudPlugin
 
     private const string CommandName = "/es";
     private const string ContinueArgument = "continue";
+    private const string LogArgument = "log";
 
     private readonly ICommandManager _commandManager;
     private readonly IDalamudPluginInterface _pluginInterface;
@@ -36,8 +41,9 @@ public sealed class Plugin : IDalamudPlugin
     private readonly ITalkAdapter _talkAdapter;
     private readonly IChoiceAdapter _choiceAdapter;
     private readonly ISkipPromptAdapter _skipPromptAdapter;
-    private readonly NativeConfigWindow _nativeConfigWindow;
-    private readonly ReadyStateTalkController _readyStateTalkController;
+    private readonly MainWindow _mainWindow;
+    private readonly LogWindow _logWindow;
+    private readonly ISyncOverlayController _overlay;
 
     public Plugin(
         IDalamudPluginInterface pluginInterface,
@@ -65,66 +71,89 @@ public sealed class Plugin : IDalamudPlugin
         var configuration = pluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
         configuration.Initialize(pluginInterface);
 
-        Loc.Initialize(clientState.ClientLanguage);
+        Loc.Initialize((GameLanguage)(int)clientState.ClientLanguage);
 
         var logService = new LogService(log);
         var coreLog = new DalamudCoreLog(logService);
 
-        var transport = new WebSocketSyncTransport(
+        ISyncTransport CreateTransport() => new WebSocketSyncTransport(
             new ProtocolCodec(),
             TimeProvider.System,
             new RandomJitterSource(),
             new ClientWebSocketConnector(),
             coreLog,
             PluginVersion);
-        _syncClient = new SyncClient(transport, new LineIdentity(), TimeProvider.System, coreLog);
+        var realClient = new SyncClient(CreateTransport(), new LineIdentity(), TimeProvider.System, coreLog);
+#if DEBUG
+        var fakeMember = new FakeMember(CreateTransport, new LineIdentity(), TimeProvider.System, coreLog);
+        _syncClient = new MirroringSyncClient(realClient, fakeMember);
+#else
+        _syncClient = realClient;
+#endif
         _locationReader = new LocationReader(objectTable, clientState);
 
         _sessionTracker = new DialogueSessionTracker(
             new DialogueSessionRules(), new DialogueKeys(), _syncClient, condition, objectTable,
             clientState, gameGui, addonLifecycle, configuration, coreLog);
         var candidates = new LineCandidateSource(dataManager, seStringEvaluator, coreLog);
-        _talkAdapter = new TalkAdapter(
-            _syncClient, _sessionTracker, candidates, new TalkLineDetector(), addonLifecycle, gameGui,
-            new EchokrautIpcClient(pluginInterface), coreLog);
         _choiceAdapter = new ChoiceAdapter(_syncClient, _sessionTracker, candidates, addonLifecycle, gameGui, condition, coreLog);
         _skipPromptAdapter = new SkipPromptAdapter(_syncClient, _sessionTracker, addonLifecycle, gameGui, condition, coreLog);
 
-        _nativeConfigWindow = new NativeConfigWindow(configuration, _syncClient, logService);
-        _readyStateTalkController = new ReadyStateTalkController(_syncClient, framework);
+        var settingsEditor = new ConnectionSettingsEditor(new ConfigurationSettingsStore(configuration), _syncClient);
+        _mainWindow = new MainWindow(
+            configuration,
+            settingsEditor,
+            _syncClient,
+#if DEBUG
+            fakeMember,
+#endif
+            logService);
+        _logWindow = new LogWindow(configuration, logService);
+        _mainWindow.OpenLogRequested += ToggleLogWindow;
+        _overlay = new SyncOverlayController(_syncClient, new SyncOverlayView(TimeProvider.System), _skipPromptAdapter, framework);
+
+        // The Talk click guard reads the windows and the overlay, so they exist before the adapter.
+        _talkAdapter = new TalkAdapter(
+            _syncClient, _sessionTracker, candidates, new TalkLineDetector(), addonLifecycle, gameGui,
+            new EchokrautIpcClient(pluginInterface), new OwnWindowHitTest(_mainWindow, _logWindow, _overlay), coreLog);
 
         _commandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
-            HelpMessage = Loc.S("Toggles the config window. /es continue stops waiting for the group.")
+            HelpMessage = Loc.S("Toggles the main window. /es log toggles the log window, /es continue stops waiting for the group.")
         });
 
-        _pluginInterface.UiBuilder.OpenConfigUi += ToggleConfigUi;
-        _pluginInterface.UiBuilder.OpenMainUi += ToggleConfigUi;
+        _pluginInterface.UiBuilder.OpenConfigUi += ToggleMainWindow;
+        _pluginInterface.UiBuilder.OpenMainUi += ToggleMainWindow;
 
         // The client is single-threaded on the framework thread; the ctor runs off it.
         _framework.RunOnFrameworkThread(() =>
         {
             _framework.Update += OnFrameworkUpdate;
-            if (configuration is { ConnectAtStart: true, Enabled: true })
-                _syncClient.Connect(configuration.ToChannelOptions());
+            if (configuration.ConnectAtStart)
+                settingsEditor.ConnectStored();
         });
     }
 
     public void Dispose()
     {
         _framework.Update -= OnFrameworkUpdate;
-        _pluginInterface.UiBuilder.OpenConfigUi -= ToggleConfigUi;
-        _pluginInterface.UiBuilder.OpenMainUi -= ToggleConfigUi;
+        _pluginInterface.UiBuilder.OpenConfigUi -= ToggleMainWindow;
+        _pluginInterface.UiBuilder.OpenMainUi -= ToggleMainWindow;
         _commandManager.RemoveHandler(CommandName);
+        _mainWindow.OpenLogRequested -= ToggleLogWindow;
+        // Close first so the framework thread starts the native detach before any managed cleanup.
+        CloseIfOpen(_mainWindow);
+        CloseIfOpen(_logWindow);
         _skipPromptAdapter.Dispose();
         _choiceAdapter.Dispose();
         _talkAdapter.Dispose();
         _sessionTracker.Dispose();
+        _overlay.Dispose();
         // Disconnect queues the leave; Dispose lets the transport deliver it in the background.
         _syncClient.Disconnect();
         _syncClient.Dispose();
-        _readyStateTalkController.Dispose();
-        _nativeConfigWindow.Dispose();
+        _mainWindow.Dispose();
+        _logWindow.Dispose();
         // Sync overload on purpose: Dalamud disposes plugins on the framework thread, which
         // KamiToolKit requires (it refuses and leaks the nodes anywhere else).
         KamiToolKitLibrary.Dispose();
@@ -143,7 +172,8 @@ public sealed class Plugin : IDalamudPlugin
 
     private void OnCommand(string command, string args)
     {
-        if (string.Equals(args.Trim(), ContinueArgument, StringComparison.OrdinalIgnoreCase))
+        var argument = args.Trim();
+        if (string.Equals(argument, ContinueArgument, StringComparison.OrdinalIgnoreCase))
         {
             _chatGui.Print(_syncClient.ContinueWithoutWaiting()
                 ? Loc.S("Continuing without waiting for the group.")
@@ -151,8 +181,22 @@ public sealed class Plugin : IDalamudPlugin
             return;
         }
 
-        ToggleConfigUi();
+        if (string.Equals(argument, LogArgument, StringComparison.OrdinalIgnoreCase))
+        {
+            ToggleLogWindow();
+            return;
+        }
+
+        ToggleMainWindow();
     }
 
-    private void ToggleConfigUi() => _nativeConfigWindow.Toggle();
+    private void ToggleMainWindow() => _mainWindow.Toggle();
+
+    private void ToggleLogWindow() => _logWindow.Toggle();
+
+    private static void CloseIfOpen(KamiToolKit.Core.Primitives.NativeAddon.NativeAddon window)
+    {
+        if (window.IsOpen)
+            window.Close();
+    }
 }

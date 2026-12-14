@@ -84,6 +84,8 @@ public sealed unsafe class SkipPromptAdapter : ISkipPromptAdapter
         _client.AdvanceReleased -= _pending.OnReleased;
     }
 
+    public bool IsSkipPrompt(nint addonAddress) => addonAddress != 0 && addonAddress == _openAddress;
+
     private bool IsStillOpen()
     {
         var addon = _gameGui.GetAddonByName(DialogueAddons.SelectYesno);

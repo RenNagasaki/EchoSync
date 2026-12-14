@@ -59,7 +59,7 @@ All JSON objects with `type`; strings unless noted.
 | C->S | `dialogueExit` | - |
 | C->S | `ping` | - (when no server message was received for 15 s) |
 | S->C | `members` | `members`: [`memberId`, `displayName`, `connected` (bool)] |
-| S->C | `groupState` | `lineIndex`, `kind`, `members`: [`memberId`, `displayName`, `ready`, `connected`], `holdUntil` (optional, unix ms), `nearbyCount` (int) |
+| S->C | `groupState` | `lineIndex`, `kind`, `members`: [`memberId`, `displayName`, `ready`, `connected`], `holdUntil` (optional, unix ms), `nearbyCount` (int), `others` (optional): [`memberId`, `displayName`, `connected`, `released`, `lineIndex` (int, omitted when the member has no line yet)] |
 | S->C | `release` | `lineIndex`, `kind` |
 | S->C | `pong` | - |
 | S->C | `error` | `code` (`protocolMismatch`, `authFailed`, `invalidChannel`, `rateLimited`, `notReady`, `notJoined`, `badMessage`), `message` |
@@ -68,7 +68,7 @@ All JSON objects with `type`; strings unless noted.
 
 In `settings`, `cutsceneSkip` is required when `settings` is present. In `ready`, `continueWithoutWaiting` and
 `release`, `lineIndex` is an int and `kind` is one of `line`, `choice`, `skip`. In `groupState.members`, `ready` and
-`connected` are bool.
+`connected` are bool; in `groupState.others`, `connected` and `released` are bool.
 
 ### Examples
 
@@ -139,7 +139,12 @@ In `settings`, `cutsceneSkip` is required when `settings` is present. In `ready`
 
 `groupState` (S->C); `holdUntil` only during a start hold
 ```json
-{"type":"groupState","lineIndex":0,"kind":"line","members":[{"memberId":"m1","displayName":"Alice","ready":true,"connected":true},{"memberId":"m2","displayName":"Bob","ready":false,"connected":false}],"nearbyCount":1,"holdUntil":1765620000000}
+{"type":"groupState","lineIndex":0,"kind":"line","members":[{"memberId":"m1","displayName":"Alice","ready":true,"connected":true},{"memberId":"m2","displayName":"Bob","ready":false,"connected":false}],"nearbyCount":1,"holdUntil":1765620000000,"others":[]}
+```
+
+`groupState` (S->C) with others: Carol is behind on line 1, Dave entered the dialogue without a line yet
+```json
+{"type":"groupState","lineIndex":3,"kind":"line","members":[{"memberId":"m1","displayName":"Alice","ready":true,"connected":true}],"nearbyCount":0,"others":[{"memberId":"m3","displayName":"Carol","connected":true,"released":false,"lineIndex":1},{"memberId":"m4","displayName":"Dave","connected":true,"released":false}]}
 ```
 
 `release` (S->C)
@@ -213,6 +218,8 @@ resumes); idle close after 45 s without any client message.
   others reach it; an ahead member that readies first is released alone and stays ahead. Members with different
   client languages split at the end of a line whose number of Talk boxes differs per language.
 - `ready`, `continueWithoutWaiting`, `release` and `groupState` always use the receiving member's own `lineIndex`.
+  Exception: `groupState.others[].lineIndex` is that other member's own counter (counters may differ after a free
+  skip or branches of different length).
 - `ready` whose `lineIndex`/`kind` differs from the member's current position is stale and ignored (no error).
   Otherwise it sets ready on (member, kind, lineIndex).
 - Ready is cleared for every member included in a `release`, when the member reports a new `line`, and on
@@ -223,7 +230,17 @@ resumes); idle close after 45 s without any client message.
   exit, leave, disconnect, resume, location change during a start hold, tick), every affected old and new
   group is evaluated. A group whose members are all ready gets `release` (same `lineIndex`/`kind`) to each member.
   Members joining a group whose members are all ready make it incomplete again (they are not ready).
-- `groupState` goes to every member of each affected group whenever membership, ready, connected or hold changes.
+- `groupState` goes to every member of each affected group whenever membership, ready, connected or hold changes,
+  or when its `others` list changes (membership, `displayName`, `connected`, `lineIndex` or `released` of an other). An identical
+  state is not sent again; a location update inside the same world/territory/instance changes nothing.
+- `others` (information only, never part of the barrier): for a line or choice group, the members in a dialogue with
+  the same world, territory, instance, `npcKey` and `eventKey` that are not in the group: members without a reported
+  line (`lineIndex` omitted), members released on their position (`released: true`) and members in other groups of
+  that dialogue, including skip positions. For a skip group, the members in a dialogue with the same world, territory,
+  instance and `eventKey` that are neither in the group nor on its waiting list. A member without a location is never
+  listed. Sorted by `memberId` (ordinal). The server always sends the field (possibly empty); a client treats a
+  missing field as empty. `others` grows with the channel (no cap); channels are expected to be small and the 64 KiB
+  client decode limit holds for well over 100 members.
 - Start hold (catch-up window) is the only clock-driven release: when a group of one becomes complete at
   `lineIndex` 0 with kind `line` (never for `choice` or `skip`), and at least one joined member that is either in no
   dialogue or in the same dialogue without a reported line yet is in the same world/territory/instance within the
@@ -300,7 +317,8 @@ Connection:
   after `protocolMismatch`, close 1008, close 4001, the close after a sent `leave`, a requested stop, or an invalid URL.
 - After every `joined` the client sends `location`, then `dialogueEnter` + current `line` (or `dialogueExit` outside a
   dialogue), never `ready`. The resume token is used only to rejoin the same channel.
-- A deliberate disconnect (button, disable, unload, server change) sends `leave`; the transport flushes it and closes
+- A deliberate disconnect (button, disable, unload, server change, a display-name or password change on the same
+  channel, which then joins again) sends `leave`; the transport flushes it and closes
   with 1000 within 2 s even when the plugin is disposed. Crashes and network loss keep the member (no `leave`).
 - `location` on change at most 2/s and at least every 2 s while joined.
 

@@ -25,10 +25,11 @@ internal sealed class IntegrationCluster : IAsyncDisposable
     public static async Task<IntegrationCluster> StartAsync() =>
         new(await IntegrationServer.StartAsync(), $"it-{Guid.NewGuid():N}"[..19]);
 
-    public IntegrationClient AddClient(string firstName, IWebSocketConnector? connector = null)
+    public IntegrationClient AddClient(
+        string firstName, IWebSocketConnector? connector = null, Func<SyncClient, ISyncClient>? wrap = null)
     {
         var location = new LocationSnapshot(73, 132, 1, clients.Count * Spacing, 0f, 0f);
-        var client = new IntegrationClient(firstName, location, connector ?? new ClientWebSocketConnector());
+        var client = new IntegrationClient(firstName, location, connector ?? new ClientWebSocketConnector(), wrap);
         clients.Add(client);
         return client;
     }

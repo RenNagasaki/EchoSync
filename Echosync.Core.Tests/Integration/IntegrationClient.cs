@@ -13,23 +13,28 @@ internal sealed class IntegrationClient : IDisposable
     private readonly RecordingTransport transport;
     private readonly List<LinePosition> releases = [];
 
-    public IntegrationClient(string firstName, LocationSnapshot location, IWebSocketConnector connector)
+    public IntegrationClient(
+        string firstName, LocationSnapshot location, IWebSocketConnector connector, Func<SyncClient, ISyncClient>? wrap = null)
     {
         FirstName = firstName;
         Character = new LocalCharacterName($"{firstName} Tester");
         var log = new SilentLog();
-        transport = new RecordingTransport(new WebSocketSyncTransport(
-            new ProtocolCodec(), TimeProvider.System, new RandomJitterSource(), connector, log, "1.0.0.0"));
-        Client = new SyncClient(transport, new LineIdentity(), TimeProvider.System, log);
+        transport = CreateTransport(connector);
+        var client = new SyncClient(transport, new LineIdentity(), TimeProvider.System, log);
+        Client = wrap is null ? client : wrap(client);
         Client.AdvanceReleased += position => releases.Add(position);
         Client.UpdateLocation(location);
     }
+
+    public static RecordingTransport CreateTransport(IWebSocketConnector connector) =>
+        new(new WebSocketSyncTransport(
+            new ProtocolCodec(), TimeProvider.System, new RandomJitterSource(), connector, new SilentLog(), "1.0.0.0"));
 
     public string FirstName { get; }
 
     public LocalCharacterName Character { get; }
 
-    public SyncClient Client { get; }
+    public ISyncClient Client { get; }
 
     public SyncClientState State => Client.State;
 

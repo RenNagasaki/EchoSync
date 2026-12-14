@@ -38,7 +38,13 @@ public enum SyncConnectionStatus
 
 public sealed record SyncError(ErrorCode? Code, DisconnectReason? Reason, string Message);
 
-public sealed record GroupSummary(int ReadyCount, int Total, DateTimeOffset? HoldUntil, IReadOnlyList<GroupMemberInfo> Members);
+public sealed record GroupSummary(
+    int ReadyCount,
+    int Total,
+    DateTimeOffset? HoldUntil,
+    IReadOnlyList<GroupMemberInfo> Members,
+    int NearbyCount,
+    IReadOnlyList<OtherParticipantInfo> Others);
 
 public sealed record SyncClientState(
     SyncConnectionStatus Status,

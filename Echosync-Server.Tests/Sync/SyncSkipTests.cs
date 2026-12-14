@@ -165,7 +165,7 @@ public class SyncSkipTests
 
         var outputs = h.Ready("b", 5, LineKind.Skip);
 
-        Assert.Equal(["b release 5 Skip"], h.Describe(outputs));
+        Assert.Equal(["b release 5 Skip", "a groupState 4 Line [a:-C] nearby=0 hold=none"], h.Describe(outputs));
     }
 
     [Fact]
@@ -206,7 +206,7 @@ public class SyncSkipTests
 
         var outputs = h.Ready("a", 5, LineKind.Skip);
 
-        Assert.Equal(["a release 5 Skip"], h.Describe(outputs));
+        Assert.Equal(["a release 5 Skip", "b groupState 6 Line [b:-C] nearby=0 hold=none"], h.Describe(outputs));
     }
 
     [Fact]

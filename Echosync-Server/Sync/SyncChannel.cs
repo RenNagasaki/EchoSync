@@ -386,13 +386,30 @@ internal sealed class SyncChannel(string name, ChannelSettings settings, Passwor
         }
     }
 
-    private static GroupView View(SyncGroup group)
+    private GroupView View(SyncGroup group)
     {
         var memberViews = group.Members.ConvertAll(m =>
             new MemberView(m.Id, m.DisplayName, m.Ready, m.Connected, m.Position!.Value.LineIndex));
         var waitingViews = group.Waiting.ConvertAll(m => new WaitingView(m.Id, m.DisplayName, m.Connected));
         var holder = group.Members.Count == 1 ? group.Members[0] : null;
-        return new GroupView(group.Key, memberViews, waitingViews, holder?.HoldUntil?.ToUnixTimeMilliseconds(), holder?.HoldNearbyCount ?? 0);
+        return new GroupView(group.Key, memberViews, waitingViews, holder?.HoldUntil?.ToUnixTimeMilliseconds(),
+            holder?.HoldNearbyCount ?? 0, OthersOf(group));
+    }
+
+    private List<OtherParticipantInfo> OthersOf(SyncGroup group)
+    {
+        var groupKey = group.Key;
+        return members
+            .Where(m =>
+                m.Dialogue is { } dialogue
+                && dialogue.EventKey == groupKey.EventKey
+                && (groupKey.Kind == LineKind.Skip || dialogue.NpcKey == groupKey.NpcKey)
+                && AreaOf(m) == groupKey.Area
+                && !group.Members.Contains(m)
+                && !group.Waiting.Contains(m))
+            .OrderBy(m => m.Id, StringComparer.Ordinal)
+            .Select(m => new OtherParticipantInfo(m.Id, m.DisplayName, m.Connected, m.Released, m.Position?.LineIndex))
+            .ToList();
     }
 
     private static GroupStateMessage GroupStateFor(GroupView view, SyncMember recipient) => new(
@@ -403,7 +420,8 @@ internal sealed class SyncChannel(string name, ChannelSettings settings, Passwor
             .. view.Waiting.Select(m => new GroupMemberInfo(m.MemberId, m.DisplayName, false, m.Connected)),
         ],
         view.NearbyCount,
-        view.HoldUntil);
+        view.HoldUntil,
+        view.Others);
 
     private string NewMemberId()
     {
@@ -427,10 +445,12 @@ internal sealed class SyncChannel(string name, ChannelSettings settings, Passwor
 
     private readonly record struct WaitingView(string MemberId, string DisplayName, bool Connected);
 
-    private sealed record GroupView(GroupKey Key, List<MemberView> Members, List<WaitingView> Waiting, long? HoldUntil, int NearbyCount)
+    private sealed record GroupView(GroupKey Key, List<MemberView> Members, List<WaitingView> Waiting, long? HoldUntil,
+        int NearbyCount, List<OtherParticipantInfo> Others)
     {
         public bool SameAs(GroupView other) =>
             HoldUntil == other.HoldUntil && NearbyCount == other.NearbyCount
-            && Members.SequenceEqual(other.Members) && Waiting.SequenceEqual(other.Waiting);
+            && Members.SequenceEqual(other.Members) && Waiting.SequenceEqual(other.Waiting)
+            && Others.SequenceEqual(other.Others);
     }
 }

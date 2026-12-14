@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using Dalamud.Configuration;
 using Dalamud.Plugin;
-using Echosync.Core.Sync;
 using Echosync.Data.Protocol;
 using Echotools.Logging.DataClasses;
 using Echotools.Logging.Enums;
@@ -41,9 +40,6 @@ public class Configuration : IPluginConfiguration
             LogConfigs[source] = new LogSourceConfig();
         return LogConfigs[source];
     }
-
-    public ChannelOptions ToChannelOptions() =>
-        new(SyncServer, SyncChannel, SyncPassword, DisplayName, CutsceneSkip);
 
     public void Save()
     {

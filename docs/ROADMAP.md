@@ -17,9 +17,9 @@
 - [x] Protocol v2: lineKey grouping and synced skip barrier on the server
 
 ## M3: Native UI (KamiToolKit)
-- [ ] Single-page main window with connection status
-- [ ] Talk overlay with ready-check icons and "continue without waiting"
-- [ ] Separate log window, fake-user tools only in debug builds
+- [x] Single-page main window with connection status
+- [x] Talk overlay with ready-check icons and "continue without waiting"
+- [x] Separate log window, fake-user tools only in debug builds
 
 ## M4: Release
 - [ ] Release test plan written and run in-game with two clients and the bot

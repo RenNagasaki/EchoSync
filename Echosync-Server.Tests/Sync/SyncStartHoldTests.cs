@@ -92,7 +92,7 @@ public class SyncStartHoldTests
         var bReady = h.Ready("b", 0);
 
         Assert.Equal(["a groupState 0 Line [a:RC] nearby=1 hold=5000"], h.Describe(ready));
-        Assert.Empty(bEnters);
+        Assert.Equal(["a groupState 0 Line [a:RC] nearby=1 hold=5000"], h.Describe(bEnters));
         Assert.Equal(
         [
             "a groupState 0 Line [a:RC b:-C] nearby=0 hold=none",
@@ -117,7 +117,7 @@ public class SyncStartHoldTests
         h.Clock.Advance(TimeSpan.FromMilliseconds(1));
         var atEnd = h.Tick();
 
-        Assert.Empty(bEnters);
+        Assert.Equal(["a groupState 0 Line [a:RC] nearby=1 hold=5000"], h.Describe(bEnters));
         Assert.Empty(beforeEnd);
         Assert.Equal(["a release 0 Line"], h.Describe(atEnd));
     }
@@ -146,7 +146,7 @@ public class SyncStartHoldTests
 
         var outputs = h.Ready("a", 0);
 
-        Assert.Equal(["a release 0 Line"], h.Describe(outputs));
+        Assert.Equal(["a release 0 Line", "b groupState 3 Line [b:-C] nearby=0 hold=none"], h.Describe(outputs));
     }
 
     [Theory]

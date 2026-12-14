@@ -15,6 +15,8 @@ using KamiToolKit.UI.Nodes;
 using KamiToolKit.UI.Nodes.ComponentNode;
 using KamiToolKit.UI.Nodes.Layout;
 
+using static Echosync.Windows.Native.NativeNodes;
+
 namespace Echosync.Windows.Native;
 
 // Tab bar, filter checkboxes and filter inputs are built once per open and never rebuilt;
@@ -84,10 +86,10 @@ public sealed unsafe class LogWindow : NativeAddon
 
             var y = pos.Y + TabHeight + 2;
             var half = (w - ColSpacing) / 2;
-            _debugCheck = Check(Loc.S("Show debug logs"), half, v => UpdateConfig(c => c.ShowDebugLog = v));
-            _errorCheck = Check(Loc.S("Show error logs"), half, v => UpdateConfig(c => c.ShowErrorLog = v));
-            _id0Check = Check(Loc.S("Show ID 0 entries"), half, v => UpdateConfig(c => c.ShowId0 = v));
-            _jumpCheck = Check(Loc.S("Always jump to bottom"), half, v => UpdateConfig(c => c.JumpToBottom = v));
+            _debugCheck = Check(Loc.S("Show debug logs"), half, false, v => UpdateConfig(c => c.ShowDebugLog = v));
+            _errorCheck = Check(Loc.S("Show error logs"), half, false, v => UpdateConfig(c => c.ShowErrorLog = v));
+            _id0Check = Check(Loc.S("Show ID 0 entries"), half, false, v => UpdateConfig(c => c.ShowId0 = v));
+            _jumpCheck = Check(Loc.S("Always jump to bottom"), half, false, v => UpdateConfig(c => c.JumpToBottom = v));
             Place(_debugCheck, pos.X, y);
             Place(_errorCheck, pos.X + half + ColSpacing, y);
             y += 26;
@@ -266,19 +268,4 @@ public sealed unsafe class LogWindow : NativeAddon
         };
         return node;
     }
-
-    private static CheckboxNode Check(string label, float width, Action<bool> onChange) => new()
-    {
-        Size = new Vector2(width, 24),
-        String = label,
-        OnChecked = onChange,
-    };
-
-    private static TextNode Label(string text, float width) => new()
-    {
-        Size = new Vector2(width, 18),
-        String = text,
-        FontType = FontType.Axis,
-        FontSize = 12,
-    };
 }

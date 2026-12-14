@@ -21,6 +21,8 @@ using KamiToolKit.UI.Nodes.Layout;
 using Echosync.Core.Debugging;
 #endif
 
+using static Echosync.Windows.Native.NativeNodes;
+
 namespace Echosync.Windows.Native;
 
 // Single page; every node is built in OnSetup and only updated afterwards, none is disposed while the window is open.
@@ -345,14 +347,6 @@ public sealed unsafe partial class MainWindow : NativeAddon
         return row;
     }
 
-    private static CheckboxNode Check(string label, float width, bool initial, Action<bool> onChange) => new()
-    {
-        Size = new Vector2(width, 24),
-        String = label,
-        IsChecked = initial,
-        OnChecked = onChange,
-    };
-
     private static TextButtonNode Button(string label, Action onClick)
     {
         const float minWidth = 80f;
@@ -375,14 +369,6 @@ public sealed unsafe partial class MainWindow : NativeAddon
         node.OnUnfocused = () => onComplete(node.String.ToString());
         return node;
     }
-
-    private static TextNode Label(string text, float width) => new()
-    {
-        Size = new Vector2(width, 18),
-        String = text,
-        FontType = FontType.Axis,
-        FontSize = 12,
-    };
 
     private static HorizontalLineNode Separator(float width) => new() { Size = new Vector2(width, 4) };
 }

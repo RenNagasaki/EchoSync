@@ -5,6 +5,8 @@ using Echosync.Core.Sync;
 using Echotools.UI.Nodes;
 using KamiToolKit.UI.Nodes.Layout;
 
+using static Echosync.Windows.Native.NativeNodes;
+
 namespace Echosync.Windows.Native;
 
 // Debug builds only. Plain English on purpose: the fake member section is exempt from localization.

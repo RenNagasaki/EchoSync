@@ -329,6 +329,9 @@ Advance and fail-open:
   triggers one state sync plus `ready`; a second one releases the hold. A new line, a new enter, an exit or a
   cancelled skip prompt end the hold without advancing.
 - A repeated advance while holding is ignored. `/es continue` sends `continueWithoutWaiting` for the held position.
+- An advance on a line the client already got `release` for proceeds without a new `ready` (the server ignores a
+  second `ready` from a released member). If the Talk box still shows the released line 750 ms after the released
+  advance, the client advances it once more (a click during the text animation only completes the text).
 - Known limitations: a `ready` the server ignores without an error is not detected (use `/es continue`); after Yes
   then No on a synced skip prompt the member stays ready on the server; a restarted server re-creates a channel with
   the settings of the first rejoining member.

@@ -81,6 +81,47 @@ public class SyncClientAdvanceTests
         Assert.False(h.Client.State.Holding);
     }
 
+    // The server ignores a second ready for a line it already released, so holding again would never end.
+    [Fact]
+    public void RequestAdvance_OnAlreadyReleasedLine_ProceedsWithoutReady()
+    {
+        using var h = JoinedOnLine();
+        h.Client.RequestAdvance();
+        h.Receive(new ReleaseMessage(0, LineKind.Line));
+        h.ClearSent();
+
+        Assert.Equal(AdvanceDecision.Proceed, h.Client.RequestAdvance());
+        Assert.Empty(h.Sent);
+        Assert.False(h.Client.State.Holding);
+    }
+
+    [Fact]
+    public void RequestAdvance_OnNewLineAfterRelease_HoldsAgain()
+    {
+        using var h = JoinedOnLine();
+        h.Client.RequestAdvance();
+        h.Receive(new ReleaseMessage(0, LineKind.Line));
+        h.ShowTalk("next");
+        h.ClearSent();
+
+        Assert.Equal(AdvanceDecision.Hold, h.Client.RequestAdvance());
+        Assert.Equal([new ReadyMessage(1, LineKind.Line)], h.Sent);
+    }
+
+    [Fact]
+    public void RequestAdvance_AfterReenteringDialogue_HoldsOnLineZeroAgain()
+    {
+        using var h = JoinedOnLine();
+        h.Client.RequestAdvance();
+        h.Receive(new ReleaseMessage(0, LineKind.Line));
+        h.Client.EnterDialogue(SyncClientHarness.Dialogue);
+        h.ShowTalk("text 0");
+        h.ClearSent();
+
+        Assert.Equal(AdvanceDecision.Hold, h.Client.RequestAdvance());
+        Assert.Equal([new ReadyMessage(0, LineKind.Line)], h.Sent);
+    }
+
     [Fact]
     public void NonMatchingRelease_IsIgnored()
     {

@@ -43,6 +43,7 @@ public sealed class SyncClient : ISyncClient
 
     private bool holding;
     private LinePosition? heldPosition;
+    private LinePosition? releasedPosition;
     private int holdResyncs;
 
     private bool disposed;
@@ -200,6 +201,7 @@ public sealed class SyncClient : ISyncClient
         nextLineIndex = 0;
         occurrences.Reset();
         currentLine = null;
+        releasedPosition = null;
         freeSkipShown = false;
         ownGroup = null;
         SendIfJoined(new DialogueEnterMessage(info.NpcKey, info.EventKey, info.Language));
@@ -231,6 +233,7 @@ public sealed class SyncClient : ISyncClient
         var index = nextLineIndex++;
         var (textHash, lineKey) = Identify(line, current.Character);
         currentLine = new LineMessage(index, line.Kind, textHash, lineKey);
+        releasedPosition = null;
         ownGroup = null;
         SendIfJoined(currentLine);
         Publish();
@@ -245,7 +248,15 @@ public sealed class SyncClient : ISyncClient
         if (holding)
             return AdvanceDecision.Hold;
 
-        heldPosition = new LinePosition(currentLine.LineIndex, currentLine.Kind);
+        var position = new LinePosition(currentLine.LineIndex, currentLine.Kind);
+        // The server ignores a second ready for a released line; holding again would never end.
+        if (position == releasedPosition)
+        {
+            log.Info(nameof(RequestAdvance), $"line {position.LineIndex} {position.Kind} already released, advance passes");
+            return AdvanceDecision.Proceed;
+        }
+
+        heldPosition = position;
         holding = true;
         holdResyncs = 0;
         transport.Send(new ReadyMessage(currentLine.LineIndex, currentLine.Kind));
@@ -287,6 +298,7 @@ public sealed class SyncClient : ISyncClient
 
         dialogue = null;
         currentLine = null;
+        releasedPosition = null;
         ownGroup = null;
         SendIfJoined(new DialogueExitMessage());
         Publish();
@@ -421,6 +433,7 @@ public sealed class SyncClient : ISyncClient
 
         var released = heldPosition;
         EndHold();
+        releasedPosition = released;
         ownGroup = null;
         Publish();
         AdvanceReleased?.Invoke(released);

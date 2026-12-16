@@ -114,7 +114,7 @@ public sealed class Plugin : IDalamudPlugin
 
         // The Talk click guard reads the windows and the overlay, so they exist before the adapter.
         _talkAdapter = new TalkAdapter(
-            _syncClient, _sessionTracker, candidates, new TalkLineDetector(), addonLifecycle, gameGui,
+            _syncClient, _sessionTracker, candidates, new TalkLineDetector(), new ReleasedAdvanceCheck(TimeProvider.System), addonLifecycle, gameGui,
             new EchokrautIpcClient(pluginInterface), new OwnWindowHitTest(_mainWindow, _logWindow, _overlay), coreLog);
 
         _commandManager.AddHandler(CommandName, new CommandInfo(OnCommand)

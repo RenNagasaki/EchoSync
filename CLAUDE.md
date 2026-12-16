@@ -40,7 +40,8 @@ Inherits all conventions from the parent `../CLAUDE.md`.
   `DialogueSessionTracker` (conditions/addons -> Core session rules, eventKey re-read every update), `TalkAdapter`,
   `ChoiceAdapter`, `SkipPromptAdapter` (suppress the input with `PreventOriginal()` on `Hold`, act on the matching
   `AdvanceReleased` in the next framework update only if the addon and position are unchanged; never inside PostDraw
-  or an ATK event), `LineCandidateSource` (quest/CustomTalk/DefaultTalk sheet rows evaluated with
+  or an ATK event; `TalkAdapter` re-clicks once via `Core/Game/ReleasedAdvanceCheck` when Talk still shows the
+  released line after 750 ms, and `SyncClient` lets an advance on an already released line pass), `LineCandidateSource` (quest/CustomTalk/DefaultTalk sheet rows evaluated with
   `ISeStringEvaluator`, cached per eventKey), `LocationReader`, `DalamudCoreLog`. `Plugin.cs` wires everything by
   constructor injection; `IFramework.Update` runs tracker, adapters, `UpdateLocation`, then `ISyncClient.Pump()`.
   `Windows/Native/` (M3, KamiToolKit only, all decisions from `Echosync.Core/Presentation`): `MainWindow` (single page;

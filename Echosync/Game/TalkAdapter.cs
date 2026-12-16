@@ -22,6 +22,7 @@ public sealed unsafe class TalkAdapter : ITalkAdapter
     private readonly IDialogueSessionTracker _tracker;
     private readonly ILineCandidateSource _candidates;
     private readonly ITalkLineDetector _detector;
+    private readonly IReleasedAdvanceCheck _advanceCheck;
     private readonly IAddonLifecycle _addonLifecycle;
     private readonly IGameGui _gameGui;
     private readonly IEchokrautIpcClient _echokraut;
@@ -40,6 +41,7 @@ public sealed unsafe class TalkAdapter : ITalkAdapter
         IDialogueSessionTracker tracker,
         ILineCandidateSource candidates,
         ITalkLineDetector detector,
+        IReleasedAdvanceCheck advanceCheck,
         IAddonLifecycle addonLifecycle,
         IGameGui gameGui,
         IEchokrautIpcClient echokraut,
@@ -50,6 +52,7 @@ public sealed unsafe class TalkAdapter : ITalkAdapter
         _tracker = tracker;
         _candidates = candidates;
         _detector = detector;
+        _advanceCheck = advanceCheck;
         _addonLifecycle = addonLifecycle;
         _gameGui = gameGui;
         _echokraut = echokraut;
@@ -73,17 +76,27 @@ public sealed unsafe class TalkAdapter : ITalkAdapter
         if (talk == null || !talk->AtkUnitBase.IsVisible || _tracker.Current is not { } dialogue)
         {
             _pending.Drop();
+            _advanceCheck.Cancel();
             return;
         }
 
-        if (_pending.TakeRelease(_client.State.CurrentPosition))
+        var speaker = AtkText.Read(talk->AtkTextNode220);
+        var text = AtkText.Read(talk->AtkTextNode228);
+        var position = _client.State.CurrentPosition;
+        if (_pending.TakeRelease(position) && position is { } released)
         {
             _log.Debug(nameof(Update), "released, advancing Talk");
-            _passClick = true;
-            ClickHelper.ClickDialogue(&talk->AtkUnitBase);
+            ClickAdvance(talk);
+            _advanceCheck.Start(released, speaker, text);
         }
 
-        ReportLine(talk, dialogue, refreshed);
+        ReportLine(dialogue, speaker, text, refreshed);
+
+        if (_advanceCheck.ShouldRetry(_client.State.CurrentPosition, speaker, text))
+        {
+            _log.Info(nameof(Update), "Talk still on the released line, advancing again");
+            ClickAdvance(talk);
+        }
     }
 
     public void Dispose()
@@ -97,10 +110,8 @@ public sealed unsafe class TalkAdapter : ITalkAdapter
 
     // An unchanged text counts as a new box only after a refresh, so a box that is still on screen
     // right after an advance is not reported twice.
-    private void ReportLine(AddonTalk* talk, DialogueContext dialogue, bool refreshed)
+    private void ReportLine(DialogueContext dialogue, string speaker, string text, bool refreshed)
     {
-        var speaker = AtkText.Read(talk->AtkTextNode220);
-        var text = AtkText.Read(talk->AtkTextNode228);
         var changed = text != _lastText || speaker != _lastSpeaker;
         if (!changed && !refreshed)
             return;
@@ -112,6 +123,7 @@ public sealed unsafe class TalkAdapter : ITalkAdapter
 
         _advancePassed = false;
         _pending.Drop();
+        _advanceCheck.Cancel();
         _client.ShowLine(new LineInput(LineKind.Line, [text], _candidates.GetCandidates(dialogue)));
     }
 
@@ -153,12 +165,19 @@ public sealed unsafe class TalkAdapter : ITalkAdapter
         if (_client.RequestAdvance() == AdvanceDecision.Proceed)
         {
             _advancePassed = true;
+            _advanceCheck.Cancel();
             return;
         }
 
         eventArgs.PreventOriginal();
         if (_client.State.CurrentPosition is { } position)
             _pending.Hold(position);
+    }
+
+    private void ClickAdvance(AddonTalk* talk)
+    {
+        _passClick = true;
+        ClickHelper.ClickDialogue(&talk->AtkUnitBase);
     }
 
     private TalkClickDecision DecideClick(AtkEventData* eventData) =>
@@ -173,10 +192,15 @@ public sealed unsafe class TalkAdapter : ITalkAdapter
     {
         _detector.Reset();
         _pending.Drop();
+        _advanceCheck.Cancel();
         _advancePassed = false;
         _lastSpeaker = null;
         _lastText = null;
     }
 
-    private void OnDialogueEnded() => _pending.Drop();
+    private void OnDialogueEnded()
+    {
+        _pending.Drop();
+        _advanceCheck.Cancel();
+    }
 }

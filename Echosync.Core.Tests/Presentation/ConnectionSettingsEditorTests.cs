@@ -301,4 +301,23 @@ public class ConnectionSettingsEditorTests
 
         Assert.Equal(["Disconnect"], client.Calls);
     }
+
+    [Fact]
+    public void StoredReplaced_ResetsTheDraftAndNoticeToTheNewCharactersSettings()
+    {
+        var editor = NewEditor();
+        var replacedCount = 0;
+        editor.DraftReplaced += () => replacedCount++;
+        editor.SetChannel("bad channel name!");
+        editor.Connect();
+        Assert.NotNull(editor.Notice);
+        var otherCharacter = new ConnectionSettings("ws://other.example.org:2053", "alts", "pw-2", "Bob", CutsceneSkipMode.Synced);
+
+        store.Replace(otherCharacter);
+
+        Assert.Equal(otherCharacter, editor.Draft);
+        Assert.Null(editor.Notice);
+        Assert.False(editor.RevertOffered);
+        Assert.Equal(1, replacedCount);
+    }
 }

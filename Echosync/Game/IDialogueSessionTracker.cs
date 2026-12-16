@@ -3,8 +3,8 @@ using Echosync.Core.Identity;
 
 namespace Echosync.Game;
 
-// EventId is the raw handler id (EventId.Id) the eventKey was built from; 0 when no event state held one.
-public sealed record DialogueContext(string NpcKey, string EventKey, uint EventId, string Language, LocalCharacterName Character);
+// NpcBaseId is the ENpcBase id the npcKey was built from; 0 when no NPC is known.
+public sealed record DialogueContext(string NpcKey, string EventKey, uint NpcBaseId, string Language, LocalCharacterName Character);
 
 public interface IDialogueSessionTracker : IDisposable
 {

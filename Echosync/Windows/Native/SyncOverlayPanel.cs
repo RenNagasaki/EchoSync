@@ -2,9 +2,11 @@ using System;
 using System.Numerics;
 using Echosync.Core.Presentation;
 using FFXIVClientStructs.FFXIV.Component.GUI;
+using KamiToolKit.Core.Enums;
 using KamiToolKit.Core.Primitives.NodeBase;
 using KamiToolKit.UI.Nodes;
 using KamiToolKit.UI.Nodes.ComponentNode;
+using KamiToolKit.UI.Nodes.Simplified;
 
 namespace Echosync.Windows.Native;
 
@@ -16,20 +18,31 @@ public sealed unsafe class SyncOverlayPanel : IDisposable
     private const float RowHeight = 20f;
     private const float TextHeight = 18f;
     private const float IconSize = 18f;
+    private const float GlyphSize = 16.8f;
+    // The glyphs sit in the upper left of their TextNode; this offset lines the icon up with them.
+    private static readonly Vector2 IconOffset = new(1f, -0.5f);
     private const float ButtonHeight = 24f;
     private const float Spacing = 2f;
     private const float LeftInset = 24f;
-    private const float GapAboveAddon = 4f;
+    // The parchment's lower edge sits this far below the addon's top, behind the addon (counterpart of the Echokraut
+    // toolbar under Talk); the content still ends above the addon's visible frame.
+    private const float OverlapIntoAddon = 55f;
+    private const float RightMargin = 20f;
+    // Distance from the content to the edge of the Talk parchment part (544x144 with transparent margins and curled
+    // ends, measured from ui/uld/Talk_Basic.tex and adjusted in game).
+    private const float BackgroundPaddingX = 60f;
+    private const float BackgroundPaddingTop = 36f;
+    private const float BackgroundPaddingBottom = 40f;
 
-    private static readonly Vector4 OwnRowColor = new(1f, 0.85f, 0.4f, 1f);
-    private static readonly Vector4 TextColor = new(1f, 1f, 1f, 1f);
-    private static readonly Vector4 OutlineColor = new(0f, 0f, 0f, 1f);
+    private static readonly Vector4 OwnRowColor = new(0.55f, 0.3f, 0f, 1f);
+    private static readonly Vector4 TextColor = new(0.15f, 0.1f, 0.05f, 1f);
 
     private readonly OverlayKind _kind;
     private readonly Action _onContinue;
 
     private nint _addon;
     private ResNode? _container;
+    private SimpleNineGridNode? _background;
     private readonly IconImageNode?[] _icons = new IconImageNode?[SyncOverlayView.MaxRows];
     private readonly TextNode?[] _names = new TextNode?[SyncOverlayView.MaxRows];
     private readonly TextNode?[] _othersLines = new TextNode?[OthersLineCount];
@@ -41,6 +54,7 @@ public sealed unsafe class SyncOverlayPanel : IDisposable
     private SyncOverlayModel? _shown;
     private bool? _containerVisible;
     private float _addonScale = 1f;
+    private float _addonWidth;
 
     public SyncOverlayPanel(OverlayKind kind, Action onContinue)
     {
@@ -67,9 +81,24 @@ public sealed unsafe class SyncOverlayPanel : IDisposable
         _addon = (nint)addon;
 
         _container = new ResNode { Size = new Vector2(Width, 0), IsVisible = false };
+
+        // The Talk box's own parchment (Talk.uld part list 2, part 0) as a nine-grid so the curled ends keep their
+        // shape at any height; attached first so it renders below the rows.
+        _background = new SimpleNineGridNode
+        {
+            TexturePath = "ui/uld/Talk_Basic.tex",
+            TextureCoordinates = Vector2.Zero,
+            TextureSize = new Vector2(544f, 144f),
+            TopOffset = 36,
+            BottomOffset = 44,
+            LeftOffset = 64,
+            RightOffset = 64,
+            Position = new Vector2(LeftInset - BackgroundPaddingX, -BackgroundPaddingTop),
+        };
+        _background.AttachNode(_container);
         for (var i = 0; i < SyncOverlayView.MaxRows; i++)
         {
-            _icons[i] = new IconImageNode { Size = new Vector2(IconSize, IconSize), IsVisible = false };
+            _icons[i] = new IconImageNode { Size = new Vector2(IconSize, IconSize), FitTexture = true, IsVisible = false };
             _icons[i]!.AttachNode(_container);
             _names[i] = Text();
             _names[i]!.AttachNode(_container);
@@ -97,7 +126,7 @@ public sealed unsafe class SyncOverlayPanel : IDisposable
         };
         _continueButton.AttachNode(_container);
 
-        _container.AttachNode(addon);
+        _container.AttachNode(addon, NodePosition.AsFirstChild);
     }
 
     public void Update(AtkUnitBase* addon, SyncOverlayModel model)
@@ -106,6 +135,13 @@ public sealed unsafe class SyncOverlayPanel : IDisposable
             return;
 
         _addonScale = addon->Scale > 0 ? addon->Scale : 1f;
+        var addonWidth = (float)addon->RootNode->Width;
+        if (addonWidth != _addonWidth)
+        {
+            _addonWidth = addonWidth;
+            _shown = null;
+        }
+
         var visible = model.Visible && model.Kind == _kind;
         if (visible && !model.Equals(_shown))
         {
@@ -139,6 +175,8 @@ public sealed unsafe class SyncOverlayPanel : IDisposable
             var iconId = OverlayIcons.For(row.State);
             if (_icons[i]!.IconId != iconId)
                 _icons[i]!.IconId = iconId;
+            var iconSize = OverlayIcons.SizeFor(row.State, GlyphSize);
+            _icons[i]!.Size = new Vector2(iconSize, iconSize);
             _names[i]!.String = row.Name.Resolve();
             _names[i]!.TextColor = row.IsSelf ? OwnRowColor : TextColor;
         }
@@ -158,7 +196,8 @@ public sealed unsafe class SyncOverlayPanel : IDisposable
             _names[i]!.IsVisible = shown;
             if (!shown)
                 continue;
-            _icons[i]!.Position = new Vector2(LeftInset, y + (RowHeight - IconSize) / 2);
+            var inset = (IconSize - _icons[i]!.Width) / 2;
+            _icons[i]!.Position = new Vector2(LeftInset + inset, y + (RowHeight - IconSize) / 2 + inset) + IconOffset;
             _names[i]!.Position = new Vector2(LeftInset + IconSize + 4, y + (RowHeight - TextHeight) / 2);
             y += RowHeight;
         }
@@ -173,8 +212,11 @@ public sealed unsafe class SyncOverlayPanel : IDisposable
         _continueButton.Position = new Vector2(LeftInset, y + Spacing);
         y += Spacing + ButtonHeight;
 
+        _background!.Size = new Vector2(
+            Width - LeftInset + 2 * BackgroundPaddingX, y + BackgroundPaddingTop + BackgroundPaddingBottom);
         _container!.Size = new Vector2(Width, y);
-        _container.Position = new Vector2(0, -y - GapAboveAddon);
+        _container.Position = new Vector2(
+            _addonWidth - RightMargin - Width - BackgroundPaddingX, OverlapIntoAddon - BackgroundPaddingBottom - y);
     }
 
     private static float Place(TextNode node, bool shown, float y)
@@ -193,8 +235,6 @@ public sealed unsafe class SyncOverlayPanel : IDisposable
         Size = new Vector2(Width - LeftInset, TextHeight),
         FontSize = 14,
         TextColor = TextColor,
-        TextOutlineColor = OutlineColor,
-        TextFlags = TextFlags.Edge,
         IsVisible = false,
     };
 
@@ -202,6 +242,7 @@ public sealed unsafe class SyncOverlayPanel : IDisposable
     {
         _container?.Dispose();
         _container = null;
+        _background = null;
         Array.Clear(_icons);
         Array.Clear(_names);
         Array.Clear(_othersLines);

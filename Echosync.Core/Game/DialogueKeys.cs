@@ -11,9 +11,12 @@ public sealed class DialogueKeys : IDialogueKeys
         return id != 0 ? $"event:{id}" : NoEvent;
     }
 
+    public uint NpcBaseId(uint eventObjectBaseId, uint targetBaseId) =>
+        eventObjectBaseId != 0 ? eventObjectBaseId : targetBaseId;
+
     public string NpcKey(uint eventObjectBaseId, uint targetBaseId)
     {
-        var id = eventObjectBaseId != 0 ? eventObjectBaseId : targetBaseId;
+        var id = NpcBaseId(eventObjectBaseId, targetBaseId);
         return id != 0 ? $"npc:{id}" : NoNpc;
     }
 

@@ -2,7 +2,7 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
 
   <PropertyGroup>
-    <Version>0.10.0.2</Version>
+    <Version>1.0.0.0</Version>
     <Description>Echosync</Description>
     <PackageProjectUrl>https://github.com/RenNagasaki/Echosync</PackageProjectUrl>
     <PackageLicenseExpression>AGPL-3.0-or-later</PackageLicenseExpression>
@@ -21,5 +21,7 @@
     <!-- ScrollingListNode: KamiToolKit removed it, Echotools.UI keeps the old surface. -->
     <ProjectReference Include="..\Echotools\UI\UI.csproj" />
     <ProjectReference Include="..\KamiToolKit\KamiToolKit.csproj" />
+    <!-- Lumina stays Dalamud's: echodata references it with PrivateAssets=all. -->
+    <ProjectReference Include="..\echodata\EchoData\EchoData.csproj" />
   </ItemGroup>
 </Project>

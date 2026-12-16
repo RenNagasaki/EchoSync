@@ -21,6 +21,13 @@ public class DialogueKeysTests
         Assert.Equal(expected, _keys.NpcKey(eventObject, target));
 
     [Theory]
+    [InlineData(1003u, 2000u, 1003u)]
+    [InlineData(0u, 1017072u, 1017072u)]
+    [InlineData(0u, 0u, 0u)]
+    public void NpcBaseId_UsesEventObjectThenTargetThenZero(uint eventObject, uint target, uint expected) =>
+        Assert.Equal(expected, _keys.NpcBaseId(eventObject, target));
+
+    [Theory]
     [InlineData(GameLanguage.Japanese, "ja")]
     [InlineData(GameLanguage.English, "en")]
     [InlineData(GameLanguage.German, "de")]

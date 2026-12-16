@@ -4,6 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using Echosync.Core.Localization;
 using Echosync.Core.Presentation;
+using Echosync.Core.Profiles;
 using Echosync.Core.Sync;
 using Echosync.Data.Protocol;
 using Echosync.DataClasses;
@@ -17,16 +18,13 @@ using KamiToolKit.Core.Primitives.NodeBase;
 using KamiToolKit.UI.Nodes;
 using KamiToolKit.UI.Nodes.ComponentNode;
 using KamiToolKit.UI.Nodes.Layout;
-#if DEBUG
-using Echosync.Core.Debugging;
-#endif
 
 using static Echosync.Windows.Native.NativeNodes;
 
 namespace Echosync.Windows.Native;
 
 // Single page; every node is built in OnSetup and only updated afterwards, none is disposed while the window is open.
-public sealed unsafe partial class MainWindow : NativeAddon
+public sealed unsafe class MainWindow : NativeAddon
 {
     private const float LabelWidth = 140f;
     private const float RowHeight = 28f;
@@ -38,6 +36,7 @@ public sealed unsafe partial class MainWindow : NativeAddon
 
     private readonly Configuration _configuration;
     private readonly IConnectionSettingsEditor _editor;
+    private readonly ICharacterProfiles _profiles;
     private readonly ISyncClient _client;
     private readonly ILogService _log;
 
@@ -46,6 +45,7 @@ public sealed unsafe partial class MainWindow : NativeAddon
 
     private CheckboxNode? _onlySpecialNpcsCheck;
     private CheckboxNode? _connectAtStartCheck;
+    private bool _draftReplaced;
     private CheckboxNode? _cutsceneSkipCheck;
     private TextInputNode? _serverInput;
     private TextInputNode? _channelInput;
@@ -70,10 +70,8 @@ public sealed unsafe partial class MainWindow : NativeAddon
     public MainWindow(
         Configuration configuration,
         IConnectionSettingsEditor editor,
+        ICharacterProfiles profiles,
         ISyncClient client,
-#if DEBUG
-        IFakeMember fakeMember,
-#endif
         ILogService log)
     {
         InternalName = "EchosyncMain";
@@ -83,11 +81,10 @@ public sealed unsafe partial class MainWindow : NativeAddon
 
         _configuration = configuration;
         _editor = editor;
+        _profiles = profiles;
         _client = client;
         _log = log;
-#if DEBUG
-        _fakeMember = fakeMember;
-#endif
+        _editor.DraftReplaced += () => _draftReplaced = true;
     }
 
     public event Action? OpenLogRequested;
@@ -108,7 +105,6 @@ public sealed unsafe partial class MainWindow : NativeAddon
             BuildSettings(_panel);
             BuildStatus(_panel);
             BuildMembers(_panel);
-            BuildDebugSection(_panel);
             AddNode(_panel);
             SyncInputsFromDraft();
             Refresh();
@@ -142,11 +138,7 @@ public sealed unsafe partial class MainWindow : NativeAddon
             _configuration.Save();
         });
         list.AddNode(_onlySpecialNpcsCheck);
-        _connectAtStartCheck = Check(Loc.S("Connect at start"), w, _configuration.ConnectAtStart, v =>
-        {
-            _configuration.ConnectAtStart = v;
-            _configuration.Save();
-        });
+        _connectAtStartCheck = Check(Loc.S("Connect at start"), w, _profiles.ConnectAtStart, _profiles.SetConnectAtStart);
         list.AddNode(_connectAtStartCheck);
 
         _serverInput = Input(256, _editor.SetServerUrl);
@@ -161,7 +153,7 @@ public sealed unsafe partial class MainWindow : NativeAddon
         _cutsceneSkipCheck = Check(Loc.S("Synced cutscene skip (used when you create a channel)"), w,
             _editor.Draft.CutsceneSkip == CutsceneSkipMode.Synced,
             v => _editor.SetCutsceneSkip(v ? CutsceneSkipMode.Synced : CutsceneSkipMode.Free));
-        list.AddNode(_cutsceneSkipCheck);
+        list.AddNode(TwoLineCheck(_cutsceneSkipCheck, w));
 
         _connectButton = Button(Loc.S("Connect"), () =>
         {
@@ -226,6 +218,13 @@ public sealed unsafe partial class MainWindow : NativeAddon
         if (_panel == null)
             return;
 
+        // A character change replaces the draft; the inputs follow here, on the window's own update.
+        if (_draftReplaced)
+        {
+            _draftReplaced = false;
+            SyncInputsFromDraft();
+        }
+
         var state = _client.State;
         var relayout = false;
 
@@ -265,8 +264,6 @@ public sealed unsafe partial class MainWindow : NativeAddon
             foreach (var node in EnabledDependentNodes())
                 node.Alpha = enabled ? 1.0f : 0.4f;
         }
-
-        relayout |= RefreshDebugSection();
 
         if (relayout)
             _panel.RecalculateLayout();
@@ -308,18 +305,8 @@ public sealed unsafe partial class MainWindow : NativeAddon
         _passwordInput?.SetValueSilent(draft.Password);
         _displayNameInput?.SetValueSilent(draft.DisplayName);
         _cutsceneSkipCheck?.SetValueSilent(draft.CutsceneSkip == CutsceneSkipMode.Synced);
+        _connectAtStartCheck?.SetValueSilent(_profiles.ConnectAtStart);
     }
-
-    partial void BuildDebugSection(ScrollingListNode list);
-
-    private bool RefreshDebugSection()
-    {
-        var relayout = false;
-        RefreshDebugSection(ref relayout);
-        return relayout;
-    }
-
-    partial void RefreshDebugSection(ref bool relayout);
 
     private LiveText AddLive(ScrollingListNode list, float width, Vector4? color = null, bool wrap = false)
     {

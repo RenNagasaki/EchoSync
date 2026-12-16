@@ -19,10 +19,11 @@
 ## M3: Native UI (KamiToolKit)
 - [x] Single-page main window with connection status
 - [x] Talk overlay with ready-check icons and "continue without waiting"
-- [x] Separate log window, fake-user tools only in debug builds
+- [x] Separate log window (the debug-only fake-user tools were removed again in M4: no DEBUG-only code)
 
 ## M4: Release
 - [ ] Release test plan written and run in-game with two clients and the bot
 - [ ] Plugin and server released
 
 ## Backlog
+- Shared game data library (rename the echoscd repo; dialogue line lookup NPC -> sheet rows in the style of Echokraut's harvest, moved out of `LineCandidateSource`), then use it here as a submodule. Blocks the M4 release: without it no line gets a row key (T6, T10 failed).

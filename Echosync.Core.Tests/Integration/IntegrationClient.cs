@@ -14,14 +14,13 @@ internal sealed class IntegrationClient : IDisposable
     private readonly List<LinePosition> releases = [];
 
     public IntegrationClient(
-        string firstName, LocationSnapshot location, IWebSocketConnector connector, Func<SyncClient, ISyncClient>? wrap = null)
+        string firstName, LocationSnapshot location, IWebSocketConnector connector)
     {
         FirstName = firstName;
         Character = new LocalCharacterName($"{firstName} Tester");
         var log = new SilentLog();
         transport = CreateTransport(connector);
-        var client = new SyncClient(transport, new LineIdentity(), TimeProvider.System, log);
-        Client = wrap is null ? client : wrap(client);
+        Client = new SyncClient(transport, new LineIdentity(), TimeProvider.System, log);
         Client.AdvanceReleased += position => releases.Add(position);
         Client.UpdateLocation(location);
     }

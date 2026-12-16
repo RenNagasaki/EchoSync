@@ -24,7 +24,7 @@ Echosync synchronises FFXIV dialogue progression between players. When you and y
 
 1. Install the plugin via the Dalamud plugin installer.
 2. Open the main window with `/es` or via the Dalamud plugin list.
-3. Enter the **Sync server** address (default: `wss://sync.echotools.cloud`).
+3. Enter the **Sync server** address (default: `wss://echosync.rennagasaki.dev`).
 4. Enter a **Sync channel** name and **Sync password** — share both with your friends. Optionally enter a
    **Display name** (up to 24 characters) that the others see; without one you show up as "Anonymous".
 5. (Optional) Tick **Synced cutscene skip** if everyone should skip cutscenes together. The mode is set when a channel
@@ -49,15 +49,6 @@ restores the saved values, **Disconnect** leaves the channel.
 
 Clicks inside these windows and on the overlay's button never advance the dialogue behind them.
 
-### Debug builds: fake member
-
-A debug build of the plugin adds a **Debug: fake member** section to the main window, so one player can test the
-sync barrier alone. **Start** joins the saved server and channel as a second member called "Fake member", which
-mirrors your location and, from the next dialogue on, every line you see. **Ready** makes it click on its current
-line, **Continue** continues without waiting, **Drop** cuts its connection without leaving (it stays in the channel as
-a disconnected member), **Leave** leaves the channel. Disconnecting, switching server or channel, or an Apply that
-rejoins makes the fake member leave. Release builds contain none of this.
-
 ## Commands
 
 | Command | Description |
@@ -68,7 +59,7 @@ rejoins makes the fake member leave. Release builds contain none of this.
 
 ## Server
 
-Echosync requires a server to coordinate dialogue sync between players. You can use the public server at `wss://sync.echotools.cloud` or host your own.
+Echosync requires a server to coordinate dialogue sync between players. You can use the public server at `wss://echosync.rennagasaki.dev` or host your own.
 
 ### Option 1: Download from Releases
 
@@ -137,7 +128,7 @@ In the main window, change the **Sync server** field to your server's address, e
 
 ## Disclaimer
 
-- This plugin connects to either the public server (`wss://sync.echotools.cloud`) or a server you host yourself. The public server only logs connecting IP addresses — no character or game data is collected.
+- This plugin connects to either the public server (`wss://echosync.rennagasaki.dev`) or a server you host yourself. The public server only logs connecting IP addresses — no character or game data is collected.
 - This plugin is still in active development. Please report issues on [GitHub](https://github.com/RenNagasaki/Echosync/issues) or on [![Discord](https://img.shields.io/badge/Discord-blue)](https://discord.gg/5gesjDfDBr) (preferred).
 
 ## Thanks

@@ -11,6 +11,9 @@ public sealed record ConnectionSettings(
 
 public interface IConnectionSettingsStore
 {
+    // Raised when Stored now belongs to another character (login, logout, character switch).
+    event Action? StoredReplaced;
+
     bool Enabled { get; }
 
     ConnectionSettings Stored { get; }

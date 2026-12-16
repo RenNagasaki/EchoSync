@@ -1,6 +1,5 @@
-# Server protocol v2. The v2 image is published with the server release tag server-v* (M4); a manual workflow
-# run would also move :latest, so do not start one before that release.
-# until then ghcr.io/rennagasaki/echosync-server:latest is still the 0.10 server.
+# Server protocol v2. From the release tag server-v2.0.0 on, :latest is the v2 server and 0.10 plugins can no
+# longer connect; pin :2.0.0 to control upgrades. A manual run of the image workflow also moves :latest.
 services:
   echosync-server:
     image: ghcr.io/rennagasaki/echosync-server:latest

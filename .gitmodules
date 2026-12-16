@@ -4,3 +4,6 @@
 [submodule "Echotools"]
 	path = Echotools
 	url = https://github.com/RenNagasaki/Echotools.git
+[submodule "echodata"]
+	path = echodata
+	url = https://github.com/RenNagasaki/EchoData.git

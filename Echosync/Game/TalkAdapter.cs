@@ -85,7 +85,7 @@ public sealed unsafe class TalkAdapter : ITalkAdapter
         var position = _client.State.CurrentPosition;
         if (_pending.TakeRelease(position) && position is { } released)
         {
-            _log.Debug(nameof(Update), "released, advancing Talk");
+            _log.Info(nameof(Update), "released, advancing Talk");
             ClickAdvance(talk);
             _advanceCheck.Start(released, speaker, text);
         }
@@ -139,6 +139,10 @@ public sealed unsafe class TalkAdapter : ITalkAdapter
             return;
 
         var eventType = (AtkEventType)eventArgs.AtkEventType;
+        // Temporary M4 diagnostic (Esc desync): remove once the input id of Esc on Talk is measured.
+        if (eventType is not (AtkEventType.MouseMove or AtkEventType.MouseOver or AtkEventType.MouseOut))
+            _log.Info(nameof(OnPreReceiveEvent), $"Talk event {eventType} param={eventArgs.EventParam} input={eventData->InputData.InputId}");
+
         var isClick = eventType == AtkEventType.MouseClick
                       && ((byte)eventData->MouseData.Modifier & NonAdvancingClickModifier) == 0;
         var isConfirm = eventType == AtkEventType.InputReceived && eventData->InputData.InputId == ConfirmInputId;
@@ -160,9 +164,16 @@ public sealed unsafe class TalkAdapter : ITalkAdapter
         }
 
         if (_tracker.Current == null || eventArgs.PreventOriginalRequested || clickDecision == TalkClickDecision.PassThrough)
+        {
+            // Temporary M4 diagnostic (stuck barrier): remove with the fix.
+            _log.Info(nameof(OnPreReceiveEvent), $"advance passes: dialogue={_tracker.Current != null} prevented={eventArgs.PreventOriginalRequested} decision={clickDecision}");
             return;
+        }
 
-        if (_client.RequestAdvance() == AdvanceDecision.Proceed)
+        var advance = _client.RequestAdvance();
+        var state = _client.State;
+        _log.Info(nameof(OnPreReceiveEvent), $"advance {advance}: status={state.Status} holding={state.Holding} line={state.CurrentPosition?.LineIndex.ToString() ?? "-"} group={(state.OwnGroup is { } g ? $"{g.ReadyCount}/{g.Total}" : "-")}");
+        if (advance == AdvanceDecision.Proceed)
         {
             _advancePassed = true;
             _advanceCheck.Cancel();

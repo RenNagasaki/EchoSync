@@ -15,7 +15,7 @@ public class Configuration : IPluginConfiguration
     public bool Enabled { get; set; } = true;
     public bool ConnectAtStart { get; set; }
     public bool OnlySpecialNpcs { get; set; }
-    public string SyncServer { get; set; } = "wss://sync.echotools.cloud";
+    public string SyncServer { get; set; } = "wss://echosync.rennagasaki.dev";
     public string SyncChannel { get; set; } = "";
     public string SyncPassword { get; set; } = "";
     public string DisplayName { get; set; } = "";

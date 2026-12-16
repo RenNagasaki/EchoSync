@@ -1,0 +1,242 @@
+# Echosync 1.0.0.0 / server 2.0.0 release test plan
+
+Plan: `docs/plans/2026-12-14-release.md`. Pre-release cases run before the plan is finished; rollout cases (S*) run
+in the release window.
+
+Result field per case: `open` (not run), `pass`, `fail: <note>`, `not checkable: <reason>`. Only the tester fills a
+result, and only for a case that ran. Results are committed and mirrored: never write host names, IP addresses,
+character, account or Discord names into them; say "test server", "client A", "client B".
+
+## 1. Setup
+
+- **Build under test.** The plugin has no DEBUG-only code, so the Debug build that is deployed to the game PC
+  automatically after each green build runs the same code as the release. The release zip itself is checked at
+  release time (checklist step 3: clean tree at the tagged commit, `git submodule status` without `+` or `-`, delete
+  `Echosync/bin` and `Echosync/obj`, `dotnet build Echosync.sln -c Release -p:Platform=x64`, zip at
+  `Echosync/bin/x64/Release/Echosync/latest.zip`, `node tools/release/check-plugin-zip.js`).
+  - Dalamud track and API level of client A and client B (installer > settings): `open`
+- **Test server.** Run `Echosync-Server` from this tree on a host both clients reach. Use `dotnet run --project
+  Echosync-Server`, or the image built from `Echosync-Server/Dockerfile` on the Docker host with `./logs` writable for
+  UID 1654. Do not use the public server for pre-release cases except P1. Clients connect with `ws://<test server>:2053`
+  (the plugin appends `/ws`).
+- **Clients.** Client A runs on the game PC with the auto-deployed dev plugin. Client B runs on a second machine with
+  its own game configuration (for example macOS with XIV on Mac, which ships Dalamud) and a second account such as a
+  free trial; its Dalamud loads the locally built `Echosync/bin/x64/Debug/Echosync.dll` as a dev plugin, so B always
+  runs the current build. Under XIV on Mac Dalamud's dev watcher does not see a build overwriting the
+  DLL: delete the DLL and write it again as a new file (or reload the plugin by hand) after each build. A second instance on the game PC would share the game's system configuration (resolution)
+  with A. Where a case says "different languages",
+  B's client language is switched in the launcher (for example English and German).
+- **Helpers.**
+  - Server console: `bot <channel> <password> [delayMs]` (the bot mirrors a real member), `botoff`, `channels`,
+    `quit`.
+  - `/es` opens the main window, `/es log` the log window, `/es continue` continues without waiting.
+- **When to use the bot.** The bot joins one channel as member "Bot", follows the first member that enters a
+  dialogue, and repeats its location, lines and ready messages (lines, choices and skips) after `delayMs`. It never
+  answers No, never leaves on its own and has no own game language or name. Start it once per channel and leave it
+  running; only the cases below change it.
+
+  | Cases | Bot |
+  |---|---|
+  | W1-W7, W9, L1, U1, U4, T11, P1 | off (`botoff`) or ignore it; T11 needs it off |
+  | T1-T4, T7-T10, C-1-C-4, K1, K3, K5, M3, O1, O4, U2 | `bot <channel> <password> 2000`: stands in for client B |
+  | M1, M2, O2 (waiting icon) | `bot <channel> <password> 60000`: stays "not ready" long enough to press continue |
+  | W8, O3 | bot plus every client available (one bot per server) |
+  | B1-B6 | as the case says |
+  | T5, T6, T12, K2, K4, K6, O2 (disconnected icon), U3 | client B needed (other language/name, a No answer, a killed process, a leave) |
+- **0.10 has no users** (developer statement 2026-12-14): neither the 0.10 plugin nor a 0.10 server is in use, so
+  there are no 0.10 compatibility cases and no rollback to 0.10. A 0.10.0.1 server container only serves as a
+  "wrong server" target for W9.
+
+## 2. Pre-release in-game cases
+
+### Connection and main window
+
+| ID | Steps | Expected | Result |
+|---|---|---|---|
+| W1 | A: enter server, channel, password, display name, press Connect. | Status shows connected; member list shows A with its display name. | pass |
+| W2 | A connected. Change only the cutscene skip option and press Apply; then the display name and Apply; then the channel and Apply; then the server and Apply. | Skip only: saved, no rejoin. Name/password: leave + rejoin same channel. Channel: switch channel. Server: reconnect to the new server. Precedence server > channel > name/password > skip-only. | pass |
+| W3 | Type into the server, channel and name inputs without pressing Enter, then press Connect (disconnected) and, in a second run, Apply (connected). | The typed values are used in both runs. | pass |
+| W4 | Type new values, press Revert. | Inputs show the stored values again; nothing is applied. | pass |
+| W5 | Connect with a wrong password to an existing channel. | Clear error text in the game language; no crash; channel members unaffected. | pass |
+| W6 | Server address of a host where nothing listens. Connect, then start a dialogue. | Error/reconnecting status; dialogue advances normally (fail-open). | pass |
+| W7 | Switch the game language (or use client B with another language) and trigger W5 and W6. Use the longest error text. | Errors in the game language; long error texts wrap inside the window and are not clipped. | `open` |
+| W8 | Get 24+ members into the channel. The server runs one bot at a time, so more members need extra clients. | Member list shows all members, scrolls, no overlap or crash. If 24 members cannot be reached: `not checkable` with the count reached. | `open` |
+| W9 | Point the server address at a server that answers HTTP but is not an Echosync v2 server (the 0.10.0.1 container), press Connect, wait a minute. | Main window shows "The server refused the connection. Check the server address." (or the game-language text); no crash; reconnect attempts slow down (1, 2, 5, 10, 30 s), no tight loop. | pass |
+| W10 | Two game instances on one machine with different characters (one Dalamud configuration). In each, set a different display name and channel and press Apply; reload the plugin in both; log out one and log in with a third character. | Each instance keeps its own values after Apply and after the reload; the third character starts with the shared values and an empty display name; logging out disconnects. | pass (cutscene skip label wraps inside the window after a fix) |
+
+### Talk sync
+
+| ID | Steps | Expected | Result |
+|---|---|---|---|
+| T1 | A and B in the same channel, same zone/instance, talk to the same quest NPC. | Each Talk box advances only after both clicked. The overlay shows ready/waiting per member and the ready count. | `open` |
+| T2 | As T1 with a DefaultTalk NPC (a generic NPC with a multi-box text). | Synced per box; the log shows row keys `DefaultTalk/<row>/<column>` with one column per box. | `open` |
+| T3 | As T1 with a CustomTalk NPC (e.g. an aetheryte/attendant style talk). | Synced; log shows a `custom/<NNN>/<name>` row key. | `open` |
+| T4 | Quest lines from a quest with id >= 100 and one with id < 100 (check the ids in the log). | Row keys use sheet dirs `quest/<NNN>/<Quest.Id>` in folders of 100; both resolve. | `open` |
+| T5 | A and B on different client languages, T1 again. | Lines group by lineKey (log shows the same key on both clients); sync works across languages. | `open` |
+| T6 | A dialogue that contains the player name or gender-dependent text, A and B with different names/genders. | Same row key on both clients; synced. | pass (2026-12-16, echodata build): Silberne Nessel (ENpcBase 1004331, Ul'dah Steps of Nald; gendered DefaultTalk `DefaultTalk/590600/0`), A and B with different genders: A's lineKey 3216E72EBEB8112B (= that row key, occurrence 0), one group `ready 0/2`, released together. An earlier run on another character (lineKey 3BD7B5831F89AA67, NPC not identified) also formed one group of 2 |
+| T7 | A row spread over several Talk boxes. | The line counter advances once per box (PostRefresh per box); each box resolves to its row by containment; no desync. | `open` |
+| T8 | Advance with mouse click, keyboard confirm and controller confirm. | All three are held until the group is ready, then advance once. | `open` |
+| T9 | Release after a held click. | The synthetic Talk click advances exactly one box; no double advance. | `open` |
+| T10 | Identity: in T1-T3 check the log for the event and NPC. | Event found in EventState1 (else EventState2); its ObjectId is the speaking NPC; handler types quest 0x0001, DefaultTalk 0x0009, CustomTalk 0x000B. Record the real values if not. | pass (2026-12-16, echodata build): event states stay empty; lines come from the targeted NPC's ENpcData. CustomTalk: Lehrmeister (ENpcBase 1017072, 000B0147), Talk lines and the choice got a lineKey. DefaultTalk + quest: Botulf (1001313; DefaultTalk 00090169 = keys `DefaultTalk/590185/<column>`, quests 00010186, 000104B5, 000100EE), two dialogues, all 6 lines got a lineKey, no unresolved refs. Not covered (no lineKey, handed to echodata): Eustace (1001794) speaks from guildleve handler 0x0006 (logged as unresolved); Otopa Pottopa (1001976) has only Warp 00020009 without a DefaultTalk link (0 rows, not reported as unresolved) |
+| T11 | Solo: A alone, no other member nearby. | Dialogue advances normally (passthrough). | `open` |
+| T12 | Auto-advance: game auto-advance on, then Echokraut auto-advance, each with A and B synced. | Observe only. Record whether the barrier holds. A bypass is not a fail; it goes to the roadmap Backlog and stays in the changelog's known limitations. | `open` |
+
+### Choices
+
+| ID | Steps | Expected | Result |
+|---|---|---|---|
+| C-1 | SelectString choice with A and B; A picks first. | A waits until B picked; then each client applies its own pick (`FireCallbackInt(index)`). | `open` |
+| C-2 | CutSceneSelectString (choice inside a cutscene). | As C-1. | `open` |
+| C-3 | Pick with the controller. | Held and released like a mouse pick (`ListItemClick`). | `open` |
+| C-4 | Choice that opens directly after a Talk line, and one without Talk visible. | Options are known at PostSetup (log). The Talk overlay shows during the choice only while Talk is visible. | `open` |
+
+### Cutscene skip
+
+| ID | Steps | Expected | Result |
+|---|---|---|---|
+| K1 | Channel created with synced cutscene skip. A and B in a cutscene, both press skip. | The skip prompt (SelectYesno) shows the skip overlay; Yes is held until both confirmed, then both skip (`FireCallbackInt(0)`). | `open` |
+| K2 | K1, one answers No. | The No answer is not held; the other's Yes stays held until continue or until both confirm. | `open` |
+| K3 | Log around K1. | Same eventKey before and after the skip; the prompt was detected during OccupiedInCutSceneEvent/WatchingCutscene. | `open` |
+| K4 | Teleport confirmation and an item discard SelectYesno while connected. | No skip overlay, the dialog is not held. | `open` |
+| K5 | Open the skip prompt, then load (or reload) the plugin while it is open. | The skip overlay appears. | `open` |
+| K6 | Channel with free skip mode. | Skip is not synced. | `open` |
+
+### Manual continue
+
+| ID | Steps | Expected | Result |
+|---|---|---|---|
+| M1 | A ready, B not; A presses the overlay "Continue without waiting". | All ready members advance; B stays on its line, catches up alone and rejoins on a shared line. | `open` |
+| M2 | As M1 with `/es continue`. | Same as M1. | `open` |
+| M3 | Click the overlay button while Talk and, in a second run, the skip SelectYesno is open. | The click never advances Talk and never answers SelectYesno itself; only the continue takes effect. | `open` |
+
+### Overlay and click guard
+
+| ID | Steps | Expected | Result |
+|---|---|---|---|
+| O1 | Overlay above Talk and above SelectYesno, with the Echokraut toolbar shown. | Overlay fully visible, not clipped, no overlap that hides buttons. Record the overlap if any. | Talk: pass after fixes (no background, then dark tooltip frame; now the Talk parchment, right-aligned behind Talk's top edge, dark text). Skip prompt: `open` |
+| O2 | Ready, waiting and disconnected members (for disconnected, end B's game process during a dialogue: no leave is sent). | Icons show the intended meaning: blue check mark ready (60081), grey question mark waiting (60072), red cross disconnected (61502). Record better ids if not. | pass after fix (icons scaled to the node and sized by the measured glyph share) |
+| O3 | 9+ members in one group (one bot, clients). | At most 8 rows, no crash. If 9 members cannot be reached: `not checkable` with the count reached. | `open` |
+| O4 | Main and log window placed over the Talk box. Click inside them at HUD scale 100 % and the largest scale, including the right and bottom strip. | Talk never advances from these clicks. | `open` |
+
+### Log window
+
+| ID | Steps | Expected | Result |
+|---|---|---|---|
+| L1 | `/es log`: switch tabs, change filters during a dialogue. | Only data rows update; filters apply; no flicker or crash. | `open` |
+
+### Unload and reload
+
+| ID | Steps | Expected | Result |
+|---|---|---|---|
+| U1 | Both windows open, cursor in a text input, disable the plugin. | No crash, no "not disposed" errors in the Dalamud log. | `open` |
+| U2 | Disable while Talk is open and the overlay is shown. | No crash; Talk stays usable. | `open` |
+| U3 | Disable while in a sync group with B. | B sees A leave; B's barrier no longer waits for A. | `open` |
+| U4 | Enable again after U1-U3. | Connects (if connect at start is on), windows work. | `open` |
+
+A crash in U1 or U2 is fixed by porting Echokraut's close-wait/focus guard.
+
+## 3. Pre-release server and bot cases
+
+| ID | Steps | Expected | Result |
+|---|---|---|---|
+| B1 | `bot <channel> <password> 2000` and talk to an NPC alone. | The bot mirrors you and becomes ready after about 2 s; the barrier releases then. | `open` |
+| B2 | `channels`, then `botoff`, then `channels`. | `channels` prints `connected/members` and the skip mode per channel; after `botoff` the bot is gone from the counts. | `open` |
+| B3 | All members disconnect; wait 2 minutes; `channels`. | The channel is removed after 120 s, not before. | `open` |
+| B4 | Stop the server during a synced dialogue, wait, start it again. | Clients advance normally while it is down (fail-open), reconnect with growing delays, rejoin the channel. | `open` |
+| B5 | Read the server log file after the cases above. | No display names and no passwords in it. | `open` |
+| B6 | `quit`. | Server stops; clients show disconnected and reconnect later. | `open` |
+
+## 4. Pre-release compatibility and deployment cases
+
+| ID | Steps | Expected | Result |
+|---|---|---|---|
+| P1 | Deploy the v2 image built from this tree as the new public server `wss://echosync.rennagasaki.dev` behind its reverse proxy, before the release (the address has no users until the plugin is published). Settings: `Echosync__TrustedProxies` set to the proxy, `logs/` writable for UID 1654. | `/ws` upgrades; `/main` reaches the server and gets 1008; a connection stays open over 60 s without a dialogue (proxy timeouts longer than the 15 s ping and the 45 s idle close); the server log shows the real client IP, not the proxy's; log files are written. | `open` |
+
+## 5. Mixed-state matrix
+
+Who sees which combination during and after the release. The evidence column names the case or test that
+covers it.
+
+| Plugin | Server | Who, when | Behaviour | Evidence | Risk |
+|---|---|---|---|---|---|
+| 0.10 | any | Nobody: 0.10 has no users (developer statement 2026-12-14) | A 0.10 plugin gets a 1008 close from the v2 server and stays disconnected | server tests `Hosting/` (`/main` 1008) | none |
+| 1.0 | 0.10 or a wrong address | Nobody in the plan order; anyone with a mistyped server address | "Server refused the connection", reconnect with backoff | W9 | low |
+| 1.0 | public 2.0 | Everyone after the window | Full sync | sections 2-3, S1 | covered by the test plan |
+| 1.0 | self-hosted `:latest` | Self-hosters at their next pull after the `server-v2.0.0` tag | Like public 2.0 | docker-compose comment, changelog | none |
+| any | any | README and website after the branch pipeline on `main` | Describe 1.0 while plugin and server may still be 0.10 | - | short when the branch step runs right before the window |
+| pluginmaster 0.10.0.0 | - | Until the new entry is published | Installer offers 0.10.0.0 with API 14 | - | none beyond today |
+| pluginmaster 1.0.0.0 | - | After publication | Installer offers the update; downloads from the published GitHub release | S2 | a draft release would make the links fail, so publish first |
+| IconUrl on `master` | - | Until the pluginmaster entry uses `main` | GitHub `master` keeps the last snapshot, icon still loads | - | broken icon if `master` is deleted first |
+
+## 6. Release and rollout checklist (developer)
+
+Run in this order. Each step names its check. Time budget for the window: plan about 30 minutes from the server
+tag to the pluginmaster publication.
+
+1. **Pre-release done.** Every case in sections 1-4 has a result, no `fail` open, the plan is finished and the
+   full verify on `main` is green.
+2. **Default branch `main`.** Publish `main` to origin with upstream tracking. Protect `main` if the CI variables are
+   protected. Switch the GitLab default branch to `main` and run a new pipeline on `main`. Check: the mirror job is
+   green and GitHub has `main`. Then switch the GitHub default branch to `main`. GitHub `master` stays for now.
+   Can run right before step 5 to shorten the matrix row "README and website describe 1.0".
+3. **Zip.** Clean Release build at the commit to be tagged (section 1). Check: `check-plugin-zip.js` ok.
+4. **Plugin tag and draft.** Publish tag `1.0.0.0`. Wait until the tag pipeline's `mirror-to-github` is green and
+   the tag exists on GitHub. Then create GitHub release `1.0.0.0` on that existing tag as a **draft**: asset
+   `Echosync.zip` (the checked `latest.zip`), body = `Echosync/Changelog.md`. A draft posts nothing to Discord.
+   Meanwhile the pluginmaster follow-up session prepares and commits the new entry without publishing it.
+5. **Window.**
+   1. Publish tag `server-v2.0.0`. Check: GitLab tag pipeline green, GitHub workflow "Build Server Image" green,
+      ghcr has `:2.0.0`, and `:latest` has the same digest.
+   2. Switch the public server `echosync.rennagasaki.dev` from the P1 image to `:2.0.0`, same settings (proxy timeouts,
+      `Echosync__TrustedProxies`, writable log dir).
+   3. S1 (below).
+   4. Only after S1 passed: publish the GitHub release (Discord post), then at once publish the pluginmaster
+      entry (1.0.0.0, API level from the zip check, links to release `1.0.0.0`, IconUrl on `main`).
+   5. S2 (below).
+6. **Cleanup.** GitHub `master` may be deleted after S2. The roadmap ticks "Plugin and server released" and
+   "Default branch `main` everywhere" follow in a small commit.
+
+### Rollback per phase
+
+- **Before step 5.1:** delete the draft release. Nothing else is live.
+- **After 5.1, before 5.4 (S1 failed):** the release stays a draft and the pluginmaster entry stays unpublished.
+  The public server stays on 2.0 (no 0.10 users to serve); fix forward with `server-v2.0.1` and/or a new plugin
+  build, then repeat 5.3.
+- **After 5.4:** fix-forward only (1.0.0.1, `server-v2.0.1`). Dalamud never downgrades an installed plugin.
+
+### Rollout cases
+
+| ID | Steps | Expected | Result |
+|---|---|---|---|
+| S1 | Two 1.0 Release clients against `wss://echosync.rennagasaki.dev`: connect, one synced Talk line, one choice, manual continue. | As T1, C-1, M1. | `open` |
+| S2 | In the plugin installer, after the pluginmaster publication. | 1.0.0.0 offered as a fresh install; install works; the icon shows; "Receive plugin testing versions" is not greyed out. | `open` |
+
+## 7. Mapping: M4 assumptions and UI checks to cases
+
+| CLAUDE.md item | Cases |
+|---|---|
+| EventState1/EventState2 holds the event, ObjectId finds the NPC | T10 |
+| Handler types quest/DefaultTalk/CustomTalk, row ids | T1-T3, T10 |
+| DefaultTalk key and one column per box | T2 |
+| Sheet dirs quest/custom in folders of 100, script text column 1 | T3, T4 |
+| ISeStringEvaluator resolves name and gender macros | T5, T6 |
+| Row spread over several boxes resolves by containment | T7 |
+| Event wraps the cutscene (same eventKey before and after a skip) | K3 |
+| PreventOriginal suppresses Talk advance, choice pick, SelectYesno Yes | T8, C-1, C-2, K1 |
+| Synthetic Talk click passes PreReceiveEvent | T9 |
+| Controller confirm InputReceived InputId 1 / ListItemClick | T8, C-3 |
+| FireCallbackInt(index) picks, FireCallbackInt(0) answers Yes | C-1, K1 |
+| SelectYesno in cutscene states is the skip prompt (Yes 0 / No 1) | K1-K4 |
+| Talk PostRefresh per box | T7 |
+| Choice options filled at PostSetup | C-4 |
+| Non-101 upgrade detection (real socket; through the proxy the v2 server upgrades) | W9, P1 |
+| Overlay placement above Talk and SelectYesno, Echokraut toolbar, clipping | O1 |
+| Icon ids in OverlayIcons (60082 did not exist; now 60081/60072/61502) | O2 |
+| Overlay Continue never advances Talk or answers SelectYesno, does call continue | M1, M3 |
+| Own-window clicks over Talk at HUD scale 100 % and above | O4 |
+| Skip overlay only on the cutscene skip prompt, also when open at load | K4, K5 |
+| Choices show the Talk overlay only while Talk is visible | C-4 |
+| Unload with both windows open and a focused input, and while Talk is open | U1, U2 |
+| Inputs: typed without Enter then Connect/Apply; Revert | W3, W4 |
+| Log tab switch and filters | L1 |
+| Error text wrapping; member list with 24+ members | W7, W8 |

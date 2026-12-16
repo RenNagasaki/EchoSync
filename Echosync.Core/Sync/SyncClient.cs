@@ -235,6 +235,8 @@ public sealed class SyncClient : ISyncClient
         currentLine = new LineMessage(index, line.Kind, textHash, lineKey);
         releasedPosition = null;
         ownGroup = null;
+        // Temporary M4 diagnostic (stuck barrier): remove with the fix.
+        log.Info(nameof(ShowLine), $"line {index} {line.Kind} key={lineKey ?? "-"} joined={joined}");
         SendIfJoined(currentLine);
         Publish();
         return index;
@@ -259,6 +261,8 @@ public sealed class SyncClient : ISyncClient
         heldPosition = position;
         holding = true;
         holdResyncs = 0;
+        // Temporary M4 diagnostic (stuck barrier): remove with the fix.
+        log.Info(nameof(RequestAdvance), $"hold, ready sent for line {currentLine.LineIndex} {currentLine.Kind}");
         transport.Send(new ReadyMessage(currentLine.LineIndex, currentLine.Kind));
         Publish();
         return AdvanceDecision.Hold;
@@ -418,6 +422,8 @@ public sealed class SyncClient : ISyncClient
 
     private void OnGroupState(GroupStateMessage m)
     {
+        // Temporary M4 diagnostic (stuck barrier): remove with the fix.
+        log.Info(nameof(OnGroupState), $"group line {m.LineIndex} {m.Kind} ready {m.Members.Count(member => member.Ready)}/{m.Members.Count} own line {currentLine?.LineIndex.ToString() ?? "-"}");
         if (currentLine is null || currentLine.LineIndex != m.LineIndex || currentLine.Kind != m.Kind)
             return;
 
@@ -428,6 +434,8 @@ public sealed class SyncClient : ISyncClient
 
     private void OnRelease(ReleaseMessage m)
     {
+        // Temporary M4 diagnostic (stuck barrier): remove with the fix.
+        log.Info(nameof(OnRelease), $"release line {m.LineIndex} {m.Kind} holding={holding} held={heldPosition?.LineIndex.ToString() ?? "-"}");
         if (!holding || heldPosition != new LinePosition(m.LineIndex, m.Kind))
             return;
 

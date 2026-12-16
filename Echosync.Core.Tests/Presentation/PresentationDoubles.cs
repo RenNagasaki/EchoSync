@@ -64,9 +64,17 @@ internal sealed class RecordingSyncClient : ISyncClient
 
 internal sealed class InMemorySettingsStore(ConnectionSettings stored, bool enabled = true) : IConnectionSettingsStore
 {
+    public event Action? StoredReplaced;
+
     public bool Enabled { get; set; } = enabled;
 
     public ConnectionSettings Stored { get; private set; } = stored;
+
+    public void Replace(ConnectionSettings settings)
+    {
+        Stored = settings;
+        StoredReplaced?.Invoke();
+    }
 
     public int SaveCount { get; private set; }
 

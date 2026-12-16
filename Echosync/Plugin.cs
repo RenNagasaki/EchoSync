@@ -1,15 +1,14 @@
 using System;
+using System.IO;
 using System.Reflection;
 using Dalamud.Game.Command;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 using Echosync.Core;
-#if DEBUG
-using Echosync.Core.Debugging;
-#endif
 using Echosync.Core.Game;
 using Echosync.Core.Identity;
 using Echosync.Core.Presentation;
+using Echosync.Core.Profiles;
 using Echosync.Core.Sync;
 using Echosync.Core.Transport;
 using Echosync.Data.Protocol;
@@ -35,6 +34,10 @@ public sealed class Plugin : IDalamudPlugin
     private readonly IDalamudPluginInterface _pluginInterface;
     private readonly IFramework _framework;
     private readonly IChatGui _chatGui;
+    private readonly IClientState _clientState;
+    private readonly IPlayerState _playerState;
+    private readonly ICharacterProfiles _profiles;
+    private readonly IConnectionSettingsEditor _settingsEditor;
     private readonly ISyncClient _syncClient;
     private readonly ILocationReader _locationReader;
     private readonly IDialogueSessionTracker _sessionTracker;
@@ -57,12 +60,15 @@ public sealed class Plugin : IDalamudPlugin
         IGameGui gameGui,
         IDataManager dataManager,
         ISeStringEvaluator seStringEvaluator,
-        IChatGui chatGui)
+        IChatGui chatGui,
+        IPlayerState playerState)
     {
         _pluginInterface = pluginInterface;
         _commandManager = commandManager;
         _framework = framework;
         _chatGui = chatGui;
+        _clientState = clientState;
+        _playerState = playerState;
 
         // Blocking is intended: everything built below assumes KamiToolKit is ready, and the
         // plugin ctor runs off the framework thread (on it, this would deadlock).
@@ -74,7 +80,11 @@ public sealed class Plugin : IDalamudPlugin
         Loc.Initialize((GameLanguage)(int)clientState.ClientLanguage);
 
         var logService = new LogService(log);
-        var coreLog = new DalamudCoreLog(logService);
+        var dalamudLog = new DalamudCoreLog(logService);
+        _profiles = new CharacterProfiles(
+            new ConfigurationSharedSettings(configuration),
+            new ProfileFileStore(Path.Combine(pluginInterface.GetPluginConfigDirectory(), "profiles"), dalamudLog));
+        var coreLog = new CharacterTaggedLog(dalamudLog, _profiles);
 
         ISyncTransport CreateTransport() => new WebSocketSyncTransport(
             new ProtocolCodec(),
@@ -83,13 +93,7 @@ public sealed class Plugin : IDalamudPlugin
             new ClientWebSocketConnector(),
             coreLog,
             PluginVersion);
-        var realClient = new SyncClient(CreateTransport(), new LineIdentity(), TimeProvider.System, coreLog);
-#if DEBUG
-        var fakeMember = new FakeMember(CreateTransport, new LineIdentity(), TimeProvider.System, coreLog);
-        _syncClient = new MirroringSyncClient(realClient, fakeMember);
-#else
-        _syncClient = realClient;
-#endif
+        _syncClient = new SyncClient(CreateTransport(), new LineIdentity(), TimeProvider.System, coreLog);
         _locationReader = new LocationReader(objectTable, clientState);
 
         _sessionTracker = new DialogueSessionTracker(
@@ -99,14 +103,12 @@ public sealed class Plugin : IDalamudPlugin
         _choiceAdapter = new ChoiceAdapter(_syncClient, _sessionTracker, candidates, addonLifecycle, gameGui, condition, coreLog);
         _skipPromptAdapter = new SkipPromptAdapter(_syncClient, _sessionTracker, addonLifecycle, gameGui, condition, coreLog);
 
-        var settingsEditor = new ConnectionSettingsEditor(new ConfigurationSettingsStore(configuration), _syncClient);
+        _settingsEditor = new ConnectionSettingsEditor(_profiles, _syncClient);
         _mainWindow = new MainWindow(
             configuration,
-            settingsEditor,
+            _settingsEditor,
+            _profiles,
             _syncClient,
-#if DEBUG
-            fakeMember,
-#endif
             logService);
         _logWindow = new LogWindow(configuration, logService);
         _mainWindow.OpenLogRequested += ToggleLogWindow;
@@ -129,14 +131,18 @@ public sealed class Plugin : IDalamudPlugin
         _framework.RunOnFrameworkThread(() =>
         {
             _framework.Update += OnFrameworkUpdate;
-            if (configuration.ConnectAtStart)
-                settingsEditor.ConnectStored();
+            _clientState.Login += OnLogin;
+            _clientState.Logout += OnLogout;
+            if (_clientState.IsLoggedIn)
+                OnLogin();
         });
     }
 
     public void Dispose()
     {
         _framework.Update -= OnFrameworkUpdate;
+        _clientState.Login -= OnLogin;
+        _clientState.Logout -= OnLogout;
         _pluginInterface.UiBuilder.OpenConfigUi -= ToggleMainWindow;
         _pluginInterface.UiBuilder.OpenMainUi -= ToggleMainWindow;
         _commandManager.RemoveHandler(CommandName);
@@ -168,6 +174,23 @@ public sealed class Plugin : IDalamudPlugin
         _skipPromptAdapter.Update();
         _syncClient.UpdateLocation(_locationReader.Read());
         _syncClient.Pump();
+    }
+
+    private void OnLogin()
+    {
+        var contentId = _playerState.ContentId;
+        if (contentId == 0)
+            return;
+
+        _profiles.Activate(contentId);
+        if (_profiles.ConnectAtStart)
+            _settingsEditor.ConnectStored();
+    }
+
+    private void OnLogout(int type, int code)
+    {
+        _syncClient.Disconnect();
+        _profiles.Deactivate();
     }
 
     private void OnCommand(string command, string args)

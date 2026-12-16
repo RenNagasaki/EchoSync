@@ -6,6 +6,9 @@ namespace Echosync.Core.Presentation;
 
 public interface IConnectionSettingsEditor
 {
+    // Raised after the draft was reset to newly loaded stored settings.
+    event Action? DraftReplaced;
+
     ConnectionSettings Draft { get; }
 
     bool IsActive { get; }
@@ -55,7 +58,10 @@ public sealed class ConnectionSettingsEditor : IConnectionSettingsEditor
         this.store = store;
         this.client = client;
         Draft = store.Stored;
+        store.StoredReplaced += OnStoredReplaced;
     }
+
+    public event Action? DraftReplaced;
 
     public static IReadOnlyList<string> AllKeys { get; } = [ConnectionStatusView.InvalidChannelKey, InvalidPasswordKey, SkipSavedKey];
 
@@ -136,6 +142,12 @@ public sealed class ConnectionSettingsEditor : IConnectionSettingsEditor
     {
         Notice = null;
         Draft = store.Stored;
+    }
+
+    private void OnStoredReplaced()
+    {
+        Revert();
+        DraftReplaced?.Invoke();
     }
 
     private bool Validate(ConnectionSettings settings)

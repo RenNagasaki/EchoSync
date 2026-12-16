@@ -129,7 +129,7 @@ public sealed unsafe class DialogueSessionTracker : IDialogueSessionTracker
         var context = new DialogueContext(
             _keys.NpcKey(eventObjectBaseId, targetBaseId),
             _keys.EventKey(state1.EventId.Id, state2.EventId.Id),
-            eventState.EventId.Id,
+            _keys.NpcBaseId(eventObjectBaseId, targetBaseId),
             _keys.LanguageCode((GameLanguage)(int)_clientState.ClientLanguage),
             new LocalCharacterName(characterName));
 

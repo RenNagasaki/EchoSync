@@ -5,6 +5,6 @@ namespace Echosync.Game;
 
 public interface ILineCandidateSource
 {
-    // Candidate rows of the dialogue's event, cached per eventKey; empty when the event has no known text sheet.
+    // Candidate rows of the speaking NPC, cached per NPC, language and character; empty when no NPC is known.
     IReadOnlyList<LineCandidate> GetCandidates(DialogueContext dialogue);
 }

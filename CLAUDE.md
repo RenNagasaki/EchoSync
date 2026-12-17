@@ -27,7 +27,7 @@ Inherits all conventions from the parent `../CLAUDE.md`.
   `AddonController` in `KamiToolKit.Services.Controllers` (init callbacks `OnPostSetup`/`OnPostUpdate`/`OnFinalize`;
   `OnFinalize` and the update callbacks are skipped while the addon is not ready).
   Find a type with `grep -rn "class <Type>\b" Echotools/KamiToolKit --include='*.cs'`.
-- `echodata` (shared game data library, GitHub mirror with full history; pinned 2026-12-16 `e7c08e8`): plugin uses
+- `echodata` (shared game data library, GitHub mirror with full history; pinned 2026-12-17 `df9ff1f`): plugin uses
   `EchoData.Dialogue` (`NpcDialogueLookup`, `DialogueRowKeys`); API notes in `echodata/EchoData/Dialogue/CLAUDE.md`.
   It references Lumina with `PrivateAssets=all`, so Dalamud's Lumina is used at runtime; `check-plugin-zip.js` fails
   on any bundled `Lumina*.dll`. The CI clones submodules, so bump the pointer only to a commit already on GitHub.

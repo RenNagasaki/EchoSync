@@ -7,31 +7,39 @@ Inherits all conventions from the parent `../CLAUDE.md`.
 - Solution: `Echosync.sln`
 - **Always build the full solution** (client + server together). Never build individual projects.
 - Check command: `node .claude/verify.js` (build + tests, gitignored/machine-local like in Echokraut;
-  replaced the old `verify.ps1` on 2026-11-23). Needs `git submodule update --init` first; on macOS
+  replaced the old `verify.ps1` on 2026-11-23). Needs `git submodule update --init --recursive` first; on macOS
   the same `DALAMUD_HOME` + x64 test host setup as Echokraut (`../echokraut/CLAUDE.md` › Build).
+- Old checkouts: delete any root `KamiToolKit/` (even a partial one) after pulling; two copies give incompatible
+  assemblies. The root `Directory.Build.targets` (target `NoRootKamiToolKit`, BeforeBuild of every project, UI
+  included) fails the build and verify.js stops first. Limits: restore runs before it and resolves UI against the
+  leftover (it did not fail, measured 2026-12-17); design-time IDE builds skip it; a Directory.Build file added
+  inside Echotools would stop the import there.
 
-## Submodules (KamiToolKit + Echotools + echodata, never edit in place)
-- Pinned 2026-12-13: KamiToolKit `ed99707`, Echotools `9b3f553`. **Bump both together**: Echotools/UI
-  builds against the KamiToolKit next to it (`..\..\KamiToolKit`), so a mismatch breaks the build.
+## Submodules (Echotools + echodata, never edit in place)
+- KamiToolKit comes only from `Echotools/KamiToolKit` (no root copy since 2026-12-17): Echotools' gitlink pins the one
+  version for every plugin, so a KamiToolKit bump is an Echotools pointer move. As of 2026-12-17: Echotools `f8047e5`,
+  KamiToolKit `15ef2f4` (same as Echokraut).
 - Echosync references `Echotools/Logging` and `Echotools/UI`; the latter for `ScrollingListNode`, which
   KamiToolKit removed (Echotools keeps the old names `RecalculateLayout`/`FitWidth` and maps them).
-- KamiToolKit namespace map (reorg in `ed99707`): nodes such as `TextNode`, `ResNode`, `TabBarNode` in
-  `KamiToolKit.UI.Nodes`; `CheckboxNode`, `TextButtonNode`, `TextInputNode` in `KamiToolKit.UI.Nodes.ComponentNode`;
-  list layouts in `KamiToolKit.UI.Nodes.Layout`; `NativeAddon` in `KamiToolKit.Core.Primitives.NativeAddon`;
-  `NodeBase` in `KamiToolKit.Core.Primitives.NodeBase`; `AddonController` in `KamiToolKit.Services.Controllers`.
-  Find a type with `grep -rn "class <Type>\b" KamiToolKit --include='*.cs'`.
+- KamiToolKit namespace map (`15ef2f4`): nodes such as `TextNode`, `ResNode`, `TabBarNode` in
+  `KamiToolKit.UI.Nodes`; `CheckboxNode`, `TextButtonNode`, `TextInputNode` in `KamiToolKit.UI.Nodes.Components`;
+  list layouts in `KamiToolKit.UI.Nodes.Layout`; `NativeAddon` and `NodeBase` in `KamiToolKit.Core.Primitives`;
+  `AddonController` in `KamiToolKit.Services.Controllers` (init callbacks `OnPostSetup`/`OnPostUpdate`/`OnFinalize`;
+  `OnFinalize` and the update callbacks are skipped while the addon is not ready).
+  Find a type with `grep -rn "class <Type>\b" Echotools/KamiToolKit --include='*.cs'`.
 - `echodata` (shared game data library, GitHub mirror with full history; pinned 2026-12-16 `e7c08e8`): plugin uses
   `EchoData.Dialogue` (`NpcDialogueLookup`, `DialogueRowKeys`); API notes in `echodata/EchoData/Dialogue/CLAUDE.md`.
   It references Lumina with `PrivateAssets=all`, so Dalamud's Lumina is used at runtime; `check-plugin-zip.js` fails
   on any bundled `Lumina*.dll`. The CI clones submodules, so bump the pointer only to a commit already on GitHub.
 - KamiToolKit API notes (renames, init/dispose contract, workarounds): `../echokraut/docs/claude/windows/kamitoolkit.md`.
   Applied here: `InitializeAsync(...).GetAwaiter().GetResult()` in the ctor, sync `Dispose()` at unload,
-  `AddonController` with init-only callbacks and `Enable()` via `IFramework.RunOnFrameworkThread`,
+  `AddonController` with init-only callbacks (`OnPostSetup`/`OnPostUpdate`) and `Enable()` via `IFramework.RunOnFrameworkThread`,
   `CheckboxNode.OnChecked`, `NativeAddon.OnSetup(addon, atkValueSpan)`.
 - UI is native KamiToolKit only; the legacy ImGui windows were removed 2026-12-13.
 
 ## CI
-- GitLab job `verify` (stage `verify`, every branch and tag pipeline) mirrors `.claude/verify.js`: hook test, then
+- GitLab job `verify` (stage `verify`, every branch and tag pipeline, submodules cloned recursively for
+  `Echotools/KamiToolKit`) mirrors `.claude/verify.js`: hook test, then
   build and test of `Echosync.sln` (Debug, x64, `EnableWindowsTargeting`) against the unpinned
   `dalamud-distrib/latest.zip`; it logs the zip sha256 and the Dalamud version. `privacy-gate` and
   `mirror-to-github` need it. No `ci-verify: full` marker yet.

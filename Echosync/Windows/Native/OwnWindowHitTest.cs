@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using Echosync.Core.Presentation;
 using FFXIVClientStructs.FFXIV.Component.GUI;
-using KamiToolKit.Core.Primitives.NativeAddon;
+using KamiToolKit.Core.Primitives;
 
 namespace Echosync.Windows.Native;
 

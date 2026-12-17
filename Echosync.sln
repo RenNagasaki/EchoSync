@@ -11,7 +11,7 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Echosync-Data", "Echosync-D
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Data", "Data", "{9C64E85B-198F-465A-8B58-B47BD415CC8F}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "KamiToolKit", "KamiToolKit\KamiToolKit.csproj", "{3C2453E0-19BB-480F-9F84-66654501CD68}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "KamiToolKit", "Echotools\KamiToolKit\KamiToolKit.csproj", "{3C2453E0-19BB-480F-9F84-66654501CD68}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Logging", "Echotools\Logging\Logging.csproj", "{B2C3D4E5-F6A7-8901-BCDE-F12345678901}"
 EndProject
@@ -165,6 +165,7 @@ Global
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{D2F1384B-1047-484A-B04A-B7FE28CA7FC3} = {C8200D7B-9960-DD89-7DEB-8237A04214D6}
+		{3C2453E0-19BB-480F-9F84-66654501CD68} = {C8200D7B-9960-DD89-7DEB-8237A04214D6}
 		{D9A0001D-9AFF-4B53-8C99-D1079D7DE78A} = {65381FE1-A182-D825-E8D7-D7E344EF6A80}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution

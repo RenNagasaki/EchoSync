@@ -35,14 +35,14 @@ public sealed unsafe class SyncOverlayController : ISyncOverlayController
         _talkController = new AddonController
         {
             AddonName = DialogueAddons.Talk,
-            OnSetup = addon => _talkPanel.Attach(addon),
-            OnUpdate = addon => _talkPanel.Update(addon, _view.Build(_client.State)),
+            OnPostSetup = addon => _talkPanel.Attach(addon),
+            OnPostUpdate = addon => _talkPanel.Update(addon, _view.Build(_client.State)),
             OnFinalize = addon => _talkPanel.Detach(addon),
         };
         _skipPromptController = new AddonController
         {
             AddonName = DialogueAddons.SelectYesno,
-            OnUpdate = UpdateSkipPrompt,
+            OnPostUpdate = UpdateSkipPrompt,
             OnFinalize = addon => _skipPromptPanel.Detach(addon),
         };
 

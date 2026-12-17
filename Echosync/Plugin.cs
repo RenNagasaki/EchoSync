@@ -217,7 +217,7 @@ public sealed class Plugin : IDalamudPlugin
 
     private void ToggleLogWindow() => _logWindow.Toggle();
 
-    private static void CloseIfOpen(KamiToolKit.Core.Primitives.NativeAddon.NativeAddon window)
+    private static void CloseIfOpen(KamiToolKit.Core.Primitives.NativeAddon window)
     {
         if (window.IsOpen)
             window.Close();

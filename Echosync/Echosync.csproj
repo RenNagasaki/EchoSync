@@ -20,7 +20,7 @@
     <ProjectReference Include="..\Echotools\Logging\Logging.csproj" />
     <!-- ScrollingListNode: KamiToolKit removed it, Echotools.UI keeps the old surface. -->
     <ProjectReference Include="..\Echotools\UI\UI.csproj" />
-    <ProjectReference Include="..\KamiToolKit\KamiToolKit.csproj" />
+    <ProjectReference Include="..\Echotools\KamiToolKit\KamiToolKit.csproj" />
     <!-- Lumina stays Dalamud's: echodata references it with PrivateAssets=all. -->
     <ProjectReference Include="..\echodata\EchoData\EchoData.csproj" />
   </ItemGroup>

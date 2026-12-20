@@ -165,12 +165,12 @@ the result in this table, the results above stay.
 
 | ID | Steps | Expected | Result |
 |---|---|---|---|
-| R1 | W1-W10 on 2e5f35e. | As W1-W10. | `open` |
-| R2 | O1-O4 on 2e5f35e. | As O1-O4. | `open` |
-| R3 | M1-M3 on 2e5f35e. | As M1-M3. | `open` |
-| R4 | U1-U5 on 2e5f35e. | As U1-U5. | `open` |
-| R5 | Member list: A and B connected; B leaves and rejoins, changes its display name (Apply), then B's game process ends during a dialogue. | Member rows follow each change; name and state never overlap (W1 fix); no stale row; the inputs and buttons above the list stay clickable. | `open` |
-| R6 | Log window: `/es log` open during a synced dialogue; let rows arrive, scroll, switch tabs, change filters, click the filter inputs. | Rows update and scroll; filters apply; every input and tab stays clickable after rows are rebuilt; no crash. | `open` |
+| R1 | W1-W10 on 2e5f35e. | As W1-W10. | pass 2026-12-20 (developer, Debug build on ee7642b) |
+| R2 | O1-O4 on 2e5f35e. | As O1-O4. | pass 2026-12-20 (developer, Debug build on ee7642b) |
+| R3 | M1-M3 on 2e5f35e. | As M1-M3. | pass 2026-12-20 (developer, Debug build on ee7642b) |
+| R4 | U1-U5 on 2e5f35e. | As U1-U5. | pass 2026-12-20 (developer, Debug build on ee7642b) |
+| R5 | Member list: A and B connected; B leaves and rejoins, changes its display name (Apply), then B's game process ends during a dialogue. | Member rows follow each change; name and state never overlap (W1 fix); no stale row; the inputs and buttons above the list stay clickable. | pass 2026-12-20 (developer, Debug build on ee7642b) |
+| R6 | Log window: `/es log` open during a synced dialogue; let rows arrive, scroll, switch tabs, change filters, click the filter inputs. | Rows update and scroll; filters apply; every input and tab stays clickable after rows are rebuilt; no crash. | pass 2026-12-20 (developer, Debug build on ee7642b) |
 
 ## 3. Pre-release server and bot cases
 

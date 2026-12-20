@@ -69,31 +69,31 @@ public class TalkClickPolicyTests
     [Fact]
     public void InsideOwnWindow_IgnoreAndSuppress()
     {
-        Assert.Equal(TalkClickDecision.IgnoreAndSuppress, TalkClickPolicy.Decide(new ScreenPoint(150, 150), Own, _ => false));
+        Assert.Equal(TalkClickDecision.IgnoreAndSuppress, TalkClickPolicy.Decide(new ScreenPoint(150, 150), Own, [], _ => false));
     }
 
     [Fact]
     public void InsideOverlayButton_IgnoreAndSuppress()
     {
-        Assert.Equal(TalkClickDecision.IgnoreAndSuppress, TalkClickPolicy.Decide(new ScreenPoint(860, 915), Own, _ => false));
+        Assert.Equal(TalkClickDecision.IgnoreAndSuppress, TalkClickPolicy.Decide(new ScreenPoint(860, 915), Own, [], _ => false));
     }
 
     [Fact]
     public void InsideOwnWindowOverEchokrautToolbar_OwnWindowWins()
     {
-        Assert.Equal(TalkClickDecision.IgnoreAndSuppress, TalkClickPolicy.Decide(new ScreenPoint(150, 150), Own, _ => true));
+        Assert.Equal(TalkClickDecision.IgnoreAndSuppress, TalkClickPolicy.Decide(new ScreenPoint(150, 150), Own, [], _ => true));
     }
 
     [Fact]
     public void OutsideAll_ExistingAdvanceRule()
     {
-        Assert.Equal(TalkClickDecision.ApplyAdvanceRule, TalkClickPolicy.Decide(new ScreenPoint(600, 600), Own, _ => false));
+        Assert.Equal(TalkClickDecision.ApplyAdvanceRule, TalkClickPolicy.Decide(new ScreenPoint(600, 600), Own, [], _ => false));
     }
 
     [Fact]
     public void NoOwnWindows_ExistingAdvanceRule()
     {
-        Assert.Equal(TalkClickDecision.ApplyAdvanceRule, TalkClickPolicy.Decide(new ScreenPoint(150, 150), [], _ => false));
+        Assert.Equal(TalkClickDecision.ApplyAdvanceRule, TalkClickPolicy.Decide(new ScreenPoint(150, 150), [], [], _ => false));
     }
 
     [Fact]
@@ -101,7 +101,7 @@ public class TalkClickPolicyTests
     {
         var checkedAt = new List<ScreenPoint>();
 
-        var decision = TalkClickPolicy.Decide(new ScreenPoint(600, 600), Own, point =>
+        var decision = TalkClickPolicy.Decide(new ScreenPoint(600, 600), Own, [], point =>
         {
             checkedAt.Add(point);
             return true;
@@ -109,5 +109,29 @@ public class TalkClickPolicyTests
 
         Assert.Equal(TalkClickDecision.PassThrough, decision);
         Assert.Equal([new ScreenPoint(600, 600)], checkedAt);
+    }
+
+    private static readonly ScreenRect SkipPrompt = new(700, 400, 200, 80);
+
+    [Fact]
+    public void InsideAVisibleListWindow_IgnoreAndSuppress_EvenOverTheEchokrautToolbar()
+    {
+        Assert.Equal(TalkClickDecision.IgnoreAndSuppress,
+            TalkClickPolicy.Decide(new ScreenPoint(750, 440), [], [SkipPrompt], _ => true));
+    }
+
+    [Fact]
+    public void JustOutsideAListWindow_ExistingAdvanceRule()
+    {
+        Assert.Equal(TalkClickDecision.ApplyAdvanceRule,
+            TalkClickPolicy.Decide(new ScreenPoint(901, 440), [], [SkipPrompt], _ => false));
+    }
+
+    [Fact]
+    public void InvisibleListWindow_HasNoRectangle()
+    {
+        Assert.Null(WindowHitTest.VisibleRectangle(false, new ScreenPoint(700, 400), new ScreenSize(200, 80), new ScreenSize(200, 80), 1f));
+        Assert.Equal(SkipPrompt,
+            WindowHitTest.VisibleRectangle(true, new ScreenPoint(700, 400), new ScreenSize(0, 0), new ScreenSize(100, 40), 2f));
     }
 }

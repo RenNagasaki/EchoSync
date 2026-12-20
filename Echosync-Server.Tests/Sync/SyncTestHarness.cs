@@ -71,13 +71,19 @@ internal sealed class SyncTestHarness
 
     public IReadOnlyList<OutboundMessage> Line(string alias, int index, LineKind kind = LineKind.Line, string hash = "h",
         string? lineKey = null) =>
-        Send(alias, new LineMessage(index, kind, kind == LineKind.Skip ? "" : hash, lineKey));
+        Send(alias, new LineMessage(index, kind, hash, lineKey));
 
     public IReadOnlyList<OutboundMessage> Ready(string alias, int index, LineKind kind = LineKind.Line) =>
         Send(alias, new ReadyMessage(index, kind));
 
     public IReadOnlyList<OutboundMessage> Continue(string alias, int index, LineKind kind = LineKind.Line) =>
         Send(alias, new ContinueWithoutWaitingMessage(index, kind));
+
+    public IReadOnlyList<OutboundMessage> SkipPrompt(string alias, bool open = true) =>
+        Send(alias, new SkipPromptMessage(open));
+
+    public IReadOnlyList<OutboundMessage> Cutscene(string alias, bool active = true) =>
+        Send(alias, new CutsceneMessage(active));
 
     public IReadOnlyList<OutboundMessage> Tick() => Engine.Tick();
 
@@ -109,7 +115,7 @@ internal sealed class SyncTestHarness
                                + $"] nearby={g.NearbyCount} hold={(g.HoldUntil is { } h ? (h - StartMs).ToString() : "none")}",
         MembersMessage m => "members [" + string.Join(" ", m.Members.Select(i => $"{Alias(i.MemberId)}:{i.DisplayName}:{(i.Connected ? "C" : "D")}")) + "]",
         JoinedMessage j => $"joined {j.Channel} {Alias(j.MemberId)} resumed={j.Resumed} skip={j.Settings.CutsceneSkip}",
-        ErrorMessage e => $"error {e.Code}",
+        ErrorMessage e => $"error {e.Code}" + (e.Kind is { } kind ? $" {kind}" : ""),
         _ => output.Message.GetType().Name,
     };
 

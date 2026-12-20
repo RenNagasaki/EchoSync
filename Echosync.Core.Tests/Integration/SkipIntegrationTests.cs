@@ -10,7 +10,7 @@ public sealed class SkipIntegrationTests
     private static LinePosition Skip(int index) => new(index, LineKind.Skip);
 
     [Fact]
-    public async Task SyncedSkip_WaitsForTheMemberStillOnALine_EvenAfterThatLineIsReleased()
+    public async Task SyncedSkip_RunsBesideTheLine_KeepsTheVoteAcrossLines_AndWaitsForTheOtherCutsceneWatcher()
     {
         await using var cluster = await IntegrationCluster.StartAsync();
         var alpha = cluster.AddClient("Alpha");
@@ -20,31 +20,29 @@ public sealed class SkipIntegrationTests
         cluster.EnterAll();
         alpha.Talk("Watch closely.");
         bravo.Talk("Watch closely.");
-        await cluster.AdvanceTogetherAsync(alpha, bravo);
+        alpha.Client.SetCutscene(true);
+        bravo.Client.SetCutscene(true);
 
-        Assert.Equal(1, alpha.Skip());
-        Assert.Equal(1, bravo.Talk("The ritual begins."));
-        Assert.Equal(AdvanceDecision.Hold, alpha.Client.RequestAdvance());
+        alpha.OpenSkipPrompt();
+        // Bravo's cutscene message travels on its own connection; a skip ready before it arrives has nobody to wait for.
+        await cluster.UntilAsync(() => alpha.State.SkipGroup is { ReadyCount: 0, Total: 2 }, "bravo on the skip waiting list");
+        Assert.Equal(AdvanceDecision.Hold, alpha.RequestSkip());
         await cluster.UntilAsync(
-            () => alpha.State.OwnGroup is { ReadyCount: 1, Total: 2 }
-                  && alpha.OwnGroupMemberIds.SequenceEqual(new[] { alpha.MemberId, bravo.MemberId }.Order(StringComparer.Ordinal)),
-            "alpha's skip group waiting for bravo");
+            () => alpha.State.SkipGroup is { ReadyCount: 1, Total: 2 } && bravo.State.SkipGroup is { ReadyCount: 1, Total: 2 },
+            "both see the skip vote waiting for bravo");
+
+        await cluster.AdvanceTogetherAsync(alpha, bravo);
         Assert.Equal([Line(0)], alpha.Releases);
+        Assert.Equal(1, alpha.Talk("The ritual begins."));
+        Assert.Equal(1, bravo.Talk("The ritual begins."));
+        Assert.Equal(Skip(0), alpha.State.SkipHold);
 
-        await cluster.AdvanceAloneAsync(bravo);
-        Assert.Equal([Line(0), Line(1)], bravo.Releases);
+        bravo.OpenSkipPrompt();
+        Assert.Equal(AdvanceDecision.Hold, bravo.RequestSkip());
+        await cluster.UntilAsync(() => alpha.Releases.Count == 2 && bravo.Releases.Count == 2, "the skip release");
 
-        var skipStatesBefore = alpha.CountGroupStates(Skip(1));
-        Assert.Equal(2, bravo.Skip());
-        await cluster.UntilAsync(() => alpha.CountGroupStates(Skip(1)) > skipStatesBefore, "alpha's skip group with bravo on the prompt");
-        Assert.Equal([Line(0)], alpha.Releases);
-        Assert.True(alpha.State.Holding);
-        Assert.Equal(new { ReadyCount = 1, Total = 2 }, new { alpha.State.OwnGroup!.ReadyCount, alpha.State.OwnGroup.Total });
-
-        Assert.Equal(AdvanceDecision.Hold, bravo.Client.RequestAdvance());
-        await cluster.UntilAsync(() => alpha.Releases.Count == 2 && bravo.Releases.Count == 3, "the skip release");
-
-        Assert.Equal([Line(0), Skip(1)], alpha.Releases);
-        Assert.Equal([Line(0), Line(1), Skip(2)], bravo.Releases);
+        Assert.Equal([Line(0), Skip(0)], alpha.Releases);
+        Assert.Equal([Line(0), Skip(1)], bravo.Releases);
+        Assert.Null(alpha.State.SkipHold);
     }
 }

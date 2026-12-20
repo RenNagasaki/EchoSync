@@ -6,5 +6,7 @@ public interface ICoreLog
 
     void Info(string method, string message);
 
+    void Warning(string method, string message);
+
     void Error(string method, string message);
 }

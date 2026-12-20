@@ -256,8 +256,8 @@ public class SyncBarrierTests
         var staleLine = h.Continue("b", 0);
         var completing = h.Ready("a", 1);
 
-        Assert.Equal(["a error NotReady"], h.Describe(notReady));
-        Assert.Equal(["b error NotReady"], h.Describe(staleLine));
+        Assert.Equal(["a error NotReady Line"], h.Describe(notReady));
+        Assert.Equal(["b error NotReady Line"], h.Describe(staleLine));
         Assert.Equal(["a release 1 Line", "b release 1 Line"], h.Describe(completing));
     }
 

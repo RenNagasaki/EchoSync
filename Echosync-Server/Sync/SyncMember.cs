@@ -21,6 +21,12 @@ internal sealed class SyncMember(SyncChannel channel, string id, string resumeTo
     public bool Ready { get; set; }
     public bool Released { get; set; }
     public bool SkipReleased { get; set; }
+    public bool SkipPromptOpen { get; set; }
+    public bool SkipReady { get; set; }
+    public bool InCutscene { get; set; }
+
+    // A skip without a reported line carries -1.
+    public int SkipLineIndex => Position?.LineIndex ?? -1;
 
     public DateTimeOffset? HoldUntil { get; set; }
     public int HoldNearbyCount { get; set; }
@@ -31,5 +37,14 @@ internal sealed class SyncMember(SyncChannel channel, string id, string resumeTo
         Ready = false;
         Released = false;
         SkipReleased = false;
+        SkipPromptOpen = false;
+        SkipReady = false;
+        InCutscene = false;
+    }
+
+    public void ClearSkipPrompt()
+    {
+        SkipPromptOpen = false;
+        SkipReady = false;
     }
 }

@@ -72,20 +72,21 @@ public class SyncOthersTests
     }
 
     [Fact]
-    public void MemberOnASkipPosition_IsListedInALineGroup_AndASkipGroupExcludesItsWaitingList()
+    public void MemberWithTheSkipPromptOpen_StaysInItsLineGroup_AndTheSkipStateListsNoOthers()
     {
         Assert.True(h.Join("a", skip: CutsceneSkipMode.Synced).Succeeded);
         h.JoinAll("b", "c");
-        h.PlaceInDialogue("a", 4);
-        h.PlaceInDialogue("b", 5, kind: LineKind.Skip);
+        h.PlaceInDialogue("a", 5);
+        h.PlaceInDialogue("b", 5);
         h.PlaceInDialogue("c", 7, npc: "npc:2");
 
-        var skipState = LastGroupState("b");
+        h.SkipPrompt("b");
+        var skipState = h.Client("b").Received.OfType<GroupStateMessage>().Last(g => g.Kind == LineKind.Skip);
+        var lineState = h.Client("b").Received.OfType<GroupStateMessage>().Last(g => g.Kind == LineKind.Line);
 
-        Assert.Equal([Other("b", 5)], LastGroupState("a").Others);
-        Assert.Equal(LineKind.Skip, skipState.Kind);
-        Assert.Equal([h.Id("b"), h.Id("a")], skipState.Members.Select(m => m.MemberId));
-        Assert.Equal([Other("c", 7)], skipState.Others);
+        Assert.Equal([h.Id("a"), h.Id("b")], lineState.Members.Select(m => m.MemberId));
+        Assert.Equal([h.Id("b")], skipState.Members.Select(m => m.MemberId));
+        Assert.Equal([], skipState.Others!);
     }
 
     [Fact]

@@ -20,6 +20,8 @@ internal sealed class RecordingLog : ICoreLog
 
     public void Info(string method, string message) => Add("info", method, message);
 
+    public void Warning(string method, string message) => Add("warning", method, message);
+
     public void Error(string method, string message) => Add("error", method, message);
 
     public Task WaitForAsync(Func<string, bool> predicate) => Polling.UntilAsync(() => Entries.Any(predicate), "a log entry");

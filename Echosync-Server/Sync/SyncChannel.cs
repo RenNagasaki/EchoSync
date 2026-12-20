@@ -51,15 +51,21 @@ internal sealed class SyncChannel(string name, ChannelSettings settings, Passwor
             SendMembers(output);
         });
 
-        if (!output.HasMessageFor(member, typeof(GroupStateMessage))
-            && ComputeGroups().FirstOrDefault(g => g.Members.Contains(member)) is { } group)
+        if (!output.HasMessageFor(member, typeof(GroupStateMessage)))
         {
-            var view = View(group);
-            output.Send(member, GroupStateFor(view, member));
+            foreach (var group in ComputeGroups().Where(g => g.Recipients.Contains(member)))
+                output.Send(member, GroupStateFor(View(group), member));
         }
 
-        if (member is { Released: true, Position: { } position })
+        if (member.SkipReleased)
+        {
+            if (member.SkipPromptOpen)
+                output.Send(member, new ReleaseMessage(member.SkipLineIndex, LineKind.Skip));
+        }
+        else if (member is { Released: true, Position: { } position })
+        {
             output.Send(member, new ReleaseMessage(position.LineIndex, position.Kind));
+        }
 
         return replaced;
     }
@@ -76,6 +82,7 @@ internal sealed class SyncChannel(string name, ChannelSettings settings, Passwor
         Apply(now, output, () =>
         {
             member.Client = null;
+            member.ClearSkipPrompt();
             SendMembers(output);
         });
 
@@ -105,6 +112,15 @@ internal sealed class SyncChannel(string name, ChannelSettings settings, Passwor
                     member.Position = position;
                     member.Ready = false;
                     member.Released = false;
+                    // The skip vote lasts while the prompt is open; only a done skip ends with the line.
+                    member.SkipReleased = false;
+                    break;
+                case SkipPromptMessage prompt:
+                    HandleSkipPrompt(member, prompt);
+                    break;
+                case CutsceneMessage cutscene:
+                    if (member.Dialogue is not null)
+                        member.InCutscene = cutscene.Active;
                     break;
                 case ReadyMessage ready:
                     HandleReady(member, ready, output);
@@ -130,45 +146,93 @@ internal sealed class SyncChannel(string name, ChannelSettings settings, Passwor
         return removed;
     }
 
+    private void HandleSkipPrompt(SyncMember member, SkipPromptMessage prompt)
+    {
+        if (member.Dialogue is null || Settings.CutsceneSkip == CutsceneSkipMode.Free)
+            return;
+
+        if (prompt.Open)
+            member.SkipPromptOpen = true;
+        else
+            member.ClearSkipPrompt();
+    }
+
     private void HandleReady(SyncMember member, ReadyMessage ready, OutputBuffer output)
     {
+        if (ready.Kind == LineKind.Skip)
+        {
+            HandleSkipReady(member, ready, output);
+            return;
+        }
+
         var matches = member.Position is { } position && position.LineIndex == ready.LineIndex && position.Kind == ready.Kind;
         if (member.Released && matches)
             return;
-
-        if (ready.Kind == LineKind.Skip && Settings.CutsceneSkip == CutsceneSkipMode.Free)
-        {
-            output.Send(member, new ReleaseMessage(ready.LineIndex, ready.Kind));
-            if (matches)
-            {
-                member.Ready = false;
-                member.Released = true;
-            }
-            return;
-        }
 
         if (matches)
             member.Ready = true;
     }
 
+    private void HandleSkipReady(SyncMember member, ReadyMessage ready, OutputBuffer output)
+    {
+        if (Settings.CutsceneSkip == CutsceneSkipMode.Free || member.SkipReleased)
+        {
+            output.Send(member, new ReleaseMessage(ready.LineIndex, LineKind.Skip));
+            return;
+        }
+
+        if (!member.SkipPromptOpen)
+        {
+            output.Send(member, new ErrorMessage(ErrorCode.NotReady, "Skip ready needs an open skip prompt.", LineKind.Skip));
+            return;
+        }
+
+        member.SkipReady = true;
+    }
+
     private void HandleContinue(SyncMember member, ContinueWithoutWaitingMessage message, OutputBuffer output)
     {
+        if (message.Kind == LineKind.Skip)
+        {
+            HandleSkipContinue(member, message, output);
+            return;
+        }
+
         var matches = member.Position is { } position && position.LineIndex == message.LineIndex && position.Kind == message.Kind;
         if (member.Released && matches)
             return;
 
         if (!matches || !member.Ready)
         {
-            output.Send(member, new ErrorMessage(ErrorCode.NotReady, "Continue without waiting needs a ready member on this line."));
+            output.Send(member, new ErrorMessage(ErrorCode.NotReady, "Continue without waiting needs a ready member on this line.", message.Kind));
             return;
         }
 
-        var group = ComputeGroups().FirstOrDefault(g => g.Members.Contains(member));
+        var group = ComputeGroups().FirstOrDefault(g => g.Key.Kind != LineKind.Skip && g.Members.Contains(member));
         if (group is null)
             return;
 
         foreach (var groupMember in group.Members.Where(m => m.Ready))
             Release(groupMember, output);
+    }
+
+    private void HandleSkipContinue(SyncMember member, ContinueWithoutWaitingMessage message, OutputBuffer output)
+    {
+        if (member.SkipReleased)
+            return;
+
+        if (!member.SkipReady)
+        {
+            output.Send(member, new ErrorMessage(ErrorCode.NotReady, "Continue without waiting needs a ready skip member.", LineKind.Skip));
+            return;
+        }
+
+        var group = ComputeGroups().FirstOrDefault(g => g.Key.Kind == LineKind.Skip && g.Members.Contains(member));
+        if (group is null)
+            return;
+
+        foreach (var groupMember in group.Members.Where(m => m.SkipReady))
+            ReleaseSkip(groupMember, output);
     }
 
     private void Apply(DateTimeOffset now, OutputBuffer output, Action mutate)
@@ -185,7 +249,17 @@ internal sealed class SyncChannel(string name, ChannelSettings settings, Passwor
         var held = new HashSet<SyncMember>();
         foreach (var group in ComputeGroups())
         {
-            if (!group.Members.TrueForAll(m => m.Ready) || group.Waiting.Count > 0)
+            if (group.Key.Kind == LineKind.Skip)
+            {
+                if (group.Members.TrueForAll(m => m.SkipReady) && group.Waiting.Count == 0)
+                {
+                    foreach (var member in group.Members)
+                        ReleaseSkip(member, output);
+                }
+                continue;
+            }
+
+            if (!group.Members.TrueForAll(m => m.Ready))
                 continue;
 
             if (group.Members.Count == 1 && TryHold(group.Members[0], now))
@@ -247,6 +321,7 @@ internal sealed class SyncChannel(string name, ChannelSettings settings, Passwor
 
     private static bool IsAboutToJoin(SyncMember candidate, SyncMember requester) =>
         candidate.Position is null
+        && !candidate.InCutscene
         && candidate.Dialogue is { } dialogue
         && requester.Dialogue is { } target
         && dialogue.NpcKey == target.NpcKey
@@ -267,7 +342,21 @@ internal sealed class SyncChannel(string name, ChannelSettings settings, Passwor
         output.Send(member, new ReleaseMessage(position.LineIndex, position.Kind));
         member.Ready = false;
         member.Released = true;
-        member.SkipReleased |= position.Kind == LineKind.Skip;
+        member.HoldUntil = null;
+        member.HoldNearbyCount = 0;
+    }
+
+    // The skipped line counts as released, so the others never wait for it in a line group.
+    private static void ReleaseSkip(SyncMember member, OutputBuffer output)
+    {
+        output.Send(member, new ReleaseMessage(member.SkipLineIndex, LineKind.Skip));
+        member.SkipReady = false;
+        member.SkipReleased = true;
+        if (member.Position is not null)
+        {
+            member.Ready = false;
+            member.Released = true;
+        }
         member.HoldUntil = null;
         member.HoldNearbyCount = 0;
     }
@@ -281,8 +370,7 @@ internal sealed class SyncChannel(string name, ChannelSettings settings, Passwor
 
     private List<SyncGroup> ComputeGroups()
     {
-        var participants = members.Where(m => m is { Dialogue: not null, Position: not null, Released: false }).ToList();
-        var lineParticipants = participants.Where(m => m.Position!.Value.Kind != LineKind.Skip).ToList();
+        var lineParticipants = members.Where(m => m is { Dialogue: not null, Position: not null, Released: false }).ToList();
 
         var indexKeys = lineParticipants
             .Where(m => m.Position!.Value.LineKey is null)
@@ -314,16 +402,8 @@ internal sealed class SyncChannel(string name, ChannelSettings settings, Passwor
 
         var groups = new List<SyncGroup>();
         var byGroupKey = new Dictionary<GroupKey, SyncGroup>();
-        foreach (var member in participants)
+        void AddTo(GroupKey groupKey, SyncMember member)
         {
-            GroupKey groupKey;
-            if (member.Position!.Value.Kind == LineKind.Skip)
-                groupKey = new GroupKey(AreaOf(member), null, member.Dialogue!.EventKey, LineKind.Skip, null, null, null);
-            else if (IndexGroupOf(member) is { } indexKey)
-                groupKey = languagesByIndexGroup[indexKey].Count == 1 ? indexKey with { TextHash = member.Position.Value.TextHash } : indexKey;
-            else
-                groupKey = LineKeyGroupKey(member);
-
             if (!byGroupKey.TryGetValue(groupKey, out var group))
             {
                 group = new SyncGroup(groupKey, [], []);
@@ -333,27 +413,32 @@ internal sealed class SyncChannel(string name, ChannelSettings settings, Passwor
             group.Members.Add(member);
         }
 
+        foreach (var member in lineParticipants)
+        {
+            if (IndexGroupOf(member) is { } indexKey)
+                AddTo(languagesByIndexGroup[indexKey].Count == 1 ? indexKey with { TextHash = member.Position!.Value.TextHash } : indexKey, member);
+            else
+                AddTo(LineKeyGroupKey(member), member);
+        }
+
         if (Settings.CutsceneSkip == CutsceneSkipMode.Synced)
         {
+            foreach (var member in members.Where(m => m is { Dialogue: not null, SkipPromptOpen: true, SkipReleased: false }))
+                AddTo(SkipKey(member), member);
+
             foreach (var group in groups.Where(g => g.Key.Kind == LineKind.Skip))
-                group.Waiting.AddRange(SkipWaiting(group));
+                group.Waiting.AddRange(SkipWaiting(group.Key));
         }
         return groups;
     }
 
-    // Released members still wait: a member released between two Talk boxes has not reached the skip prompt yet.
-    private IEnumerable<SyncMember> SkipWaiting(SyncGroup skipGroup)
-    {
-        var highestIndex = skipGroup.Members.Max(m => m.Position!.Value.LineIndex);
-        var area = AreaOf(skipGroup.Members[0]);
-        var eventKey = skipGroup.Members[0].Dialogue!.EventKey;
-        return members.Where(m =>
-            m is { Dialogue: not null, Position: not null, SkipReleased: false }
-            && m.Position.Value.Kind != LineKind.Skip
-            && m.Position.Value.LineIndex <= highestIndex
-            && m.Dialogue.EventKey == eventKey
-            && AreaOf(m) == area);
-    }
+    private IEnumerable<SyncMember> SkipWaiting(GroupKey skipKey) =>
+        members.Where(m =>
+            m is { Dialogue: not null, InCutscene: true, SkipPromptOpen: false, SkipReleased: false }
+            && SkipKey(m) == skipKey);
+
+    private static GroupKey SkipKey(SyncMember member) =>
+        new(AreaOf(member), null, member.Dialogue!.EventKey, LineKind.Skip, null, null, null);
 
     private static GroupKey BaseKey(SyncMember member)
     {
@@ -372,28 +457,43 @@ internal sealed class SyncChannel(string name, ChannelSettings settings, Passwor
         ? new AreaKey(location.WorldId, location.TerritoryId, location.InstanceId, null)
         : new AreaKey(0, 0, 0, member.Id);
 
-    private Dictionary<GroupKey, GroupView> Snapshot() => ComputeGroups().ToDictionary(g => g.Key, View);
+    private Dictionary<GroupKey, (GroupView View, List<SyncMember> Recipients)> Snapshot() =>
+        ComputeGroups().ToDictionary(g => g.Key, g => (View(g), g.Recipients.ToList()));
 
-    private void EmitChangedGroupStates(Dictionary<GroupKey, GroupView> before, OutputBuffer output)
+    private void EmitChangedGroupStates(Dictionary<GroupKey, (GroupView View, List<SyncMember> Recipients)> before, OutputBuffer output)
     {
-        foreach (var group in ComputeGroups())
+        var after = ComputeGroups();
+        foreach (var group in after)
         {
             var view = View(group);
-            if (before.TryGetValue(group.Key, out var old) && old.SameAs(view))
+            if (before.TryGetValue(group.Key, out var old) && old.View.SameAs(view))
                 continue;
-            foreach (var member in group.Members)
+            foreach (var member in group.Recipients)
                 output.Send(member, GroupStateFor(view, member));
+        }
+
+        // A member that leaves a skip vote gets one final state without itself, so its hint clears.
+        foreach (var (skipKey, old) in before.Where(entry => entry.Key.Kind == LineKind.Skip))
+        {
+            var current = after.Find(g => g.Key == skipKey);
+            foreach (var member in old.Recipients.Where(m => members.Contains(m) && current?.Recipients.Contains(m) != true))
+            {
+                output.Send(member, current is null
+                    ? new GroupStateMessage(member.SkipLineIndex, LineKind.Skip, [], 0, null, [])
+                    : GroupStateFor(View(current), member));
+            }
         }
     }
 
     private GroupView View(SyncGroup group)
     {
+        var isSkip = group.Key.Kind == LineKind.Skip;
         var memberViews = group.Members.ConvertAll(m =>
-            new MemberView(m.Id, m.DisplayName, m.Ready, m.Connected, m.Position!.Value.LineIndex));
+            new MemberView(m.Id, m.DisplayName, isSkip ? m.SkipReady : m.Ready, m.Connected, m.SkipLineIndex));
         var waitingViews = group.Waiting.ConvertAll(m => new WaitingView(m.Id, m.DisplayName, m.Connected));
         var holder = group.Members.Count == 1 ? group.Members[0] : null;
         return new GroupView(group.Key, memberViews, waitingViews, holder?.HoldUntil?.ToUnixTimeMilliseconds(),
-            holder?.HoldNearbyCount ?? 0, OthersOf(group));
+            holder?.HoldNearbyCount ?? 0, isSkip ? [] : OthersOf(group));
     }
 
     private List<OtherParticipantInfo> OthersOf(SyncGroup group)
@@ -403,7 +503,7 @@ internal sealed class SyncChannel(string name, ChannelSettings settings, Passwor
             .Where(m =>
                 m.Dialogue is { } dialogue
                 && dialogue.EventKey == groupKey.EventKey
-                && (groupKey.Kind == LineKind.Skip || dialogue.NpcKey == groupKey.NpcKey)
+                && dialogue.NpcKey == groupKey.NpcKey
                 && AreaOf(m) == groupKey.Area
                 && !group.Members.Contains(m)
                 && !group.Waiting.Contains(m))
@@ -413,7 +513,7 @@ internal sealed class SyncChannel(string name, ChannelSettings settings, Passwor
     }
 
     private static GroupStateMessage GroupStateFor(GroupView view, SyncMember recipient) => new(
-        recipient.Position!.Value.LineIndex,
+        recipient.SkipLineIndex,
         view.Key.Kind,
         [
             .. view.Members.Select(m => new GroupMemberInfo(m.MemberId, m.DisplayName, m.Ready, m.Connected)),
@@ -439,7 +539,10 @@ internal sealed class SyncChannel(string name, ChannelSettings settings, Passwor
 
     private readonly record struct GroupKey(AreaKey Area, string? NpcKey, string EventKey, LineKind Kind, int? LineIndex, string? TextHash, string? LineKey);
 
-    private sealed record SyncGroup(GroupKey Key, List<SyncMember> Members, List<SyncMember> Waiting);
+    private sealed record SyncGroup(GroupKey Key, List<SyncMember> Members, List<SyncMember> Waiting)
+    {
+        public IEnumerable<SyncMember> Recipients => Members.Concat(Waiting);
+    }
 
     private readonly record struct MemberView(string MemberId, string DisplayName, bool Ready, bool Connected, int LineIndex);
 

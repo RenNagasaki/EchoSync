@@ -37,6 +37,8 @@ internal sealed class RecordingLog : ICoreLog
 
     public void Info(string method, string message) => Lines.Add($"INFO {method}: {message}");
 
+    public void Warning(string method, string message) => Lines.Add($"WARNING {method}: {message}");
+
     public void Error(string method, string message) => Lines.Add($"ERROR {method}: {message}");
 }
 

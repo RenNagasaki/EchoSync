@@ -1,3 +1,4 @@
+using System.Net.WebSockets;
 using Echosync.Core.Transport;
 using Echosync.Data.Protocol;
 
@@ -94,6 +95,26 @@ public sealed class TransportConnectTests
 
         Assert.Equal(expected, actual);
         await Polling.UntilAsync(() => server.ConnectionCount == 7, "the seventh attempt");
+    }
+
+    [Fact]
+    public async Task UnreachableServer_IsLoggedAsWarning_AndReconnects()
+    {
+        using var harness = new TransportHarness(new UnreachableConnector());
+        harness.Transport.Start("ws://192.0.2.1:2053/ws");
+
+        var disconnected = await harness.Transport.NextEventAsync<TransportDisconnected>();
+
+        Assert.Equal(DisconnectReason.Network, disconnected.Reason);
+        Assert.True(disconnected.WillReconnect);
+        Assert.Equal(["warning RunAttemptAsync: Connect failed: Unable to connect to the remote server"],
+            harness.Log.Entries.Where(e => !e.StartsWith("info ") && !e.StartsWith("debug ")));
+    }
+
+    private sealed class UnreachableConnector : IWebSocketConnector
+    {
+        public Task<WebSocket> ConnectAsync(Uri uri, CancellationToken cancellationToken) =>
+            throw new WebSocketException(WebSocketError.Faulted, "Unable to connect to the remote server");
     }
 
     [Theory]

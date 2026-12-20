@@ -22,6 +22,9 @@ public static class WindowHitTest
         return new ScreenRect(origin.X, origin.Y, width, height);
     }
 
+    public static ScreenRect? VisibleRectangle(bool visible, ScreenPoint origin, ScreenSize measuredScaledSize, ScreenSize size, float scale) =>
+        visible ? Rectangle(origin, measuredScaledSize, size, scale) : null;
+
     public static bool Contains(ScreenPoint click, ScreenPoint origin, ScreenSize measuredScaledSize, ScreenSize size, float scale) =>
         Rectangle(origin, measuredScaledSize, size, scale).Contains(click);
 }

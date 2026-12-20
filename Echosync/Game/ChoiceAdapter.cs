@@ -3,6 +3,7 @@ using Dalamud.Game.Addon.Lifecycle;
 using Dalamud.Game.Addon.Lifecycle.AddonArgTypes;
 using Dalamud.Plugin.Services;
 using Echosync.Core;
+using Echosync.Core.Game;
 using Echosync.Core.Sync;
 using Echosync.Data.Protocol;
 using FFXIVClientStructs.FFXIV.Client.UI;
@@ -19,7 +20,8 @@ public sealed unsafe class ChoiceAdapter : IChoiceAdapter
     private readonly ILineCandidateSource _candidates;
     private readonly IAddonLifecycle _addonLifecycle;
     private readonly IGameGui _gameGui;
-    private readonly ICondition _condition;
+    private readonly IListAddonTracker _listAddons;
+    private readonly IListPickHook _picks;
     private readonly ICoreLog _log;
     private readonly PendingAdvance _pending = new();
 
@@ -35,7 +37,8 @@ public sealed unsafe class ChoiceAdapter : IChoiceAdapter
         ILineCandidateSource candidates,
         IAddonLifecycle addonLifecycle,
         IGameGui gameGui,
-        ICondition condition,
+        IListAddonTracker listAddons,
+        IListPickHook picks,
         ICoreLog log)
     {
         _client = client;
@@ -43,12 +46,14 @@ public sealed unsafe class ChoiceAdapter : IChoiceAdapter
         _candidates = candidates;
         _addonLifecycle = addonLifecycle;
         _gameGui = gameGui;
-        _condition = condition;
+        _listAddons = listAddons;
+        _picks = picks;
         _log = log;
 
         _client.AdvanceReleased += _pending.OnReleased;
         _tracker.DialogueEntered += OnDialogueEntered;
         _tracker.DialogueEnded += OnDialogueEnded;
+        _picks.Picked += OnPicked;
         _addonLifecycle.RegisterListener(AddonEvent.PostSetup, AddonNames, OnPostSetup);
         _addonLifecycle.RegisterListener(AddonEvent.PreReceiveEvent, AddonNames, OnPreReceiveEvent);
         _addonLifecycle.RegisterListener(AddonEvent.PreFinalize, AddonNames, OnPreFinalize);
@@ -82,6 +87,7 @@ public sealed unsafe class ChoiceAdapter : IChoiceAdapter
         _addonLifecycle.UnregisterListener(AddonEvent.PostSetup, AddonNames, OnPostSetup);
         _addonLifecycle.UnregisterListener(AddonEvent.PreReceiveEvent, AddonNames, OnPreReceiveEvent);
         _addonLifecycle.UnregisterListener(AddonEvent.PreFinalize, AddonNames, OnPreFinalize);
+        _picks.Picked -= OnPicked;
         _tracker.DialogueEntered -= OnDialogueEntered;
         _tracker.DialogueEnded -= OnDialogueEnded;
         _client.AdvanceReleased -= _pending.OnReleased;
@@ -95,11 +101,12 @@ public sealed unsafe class ChoiceAdapter : IChoiceAdapter
 
     private void OnPostSetup(AddonEvent type, AddonArgs args)
     {
+        if (_listAddons.KindOf(args.Addon.Address, args.AddonName) != ListAddonKind.DialogueChoice)
+            return;
+
         AtkComponentList* list;
         if (args.AddonName == DialogueAddons.SelectString)
         {
-            if (!DialogueAddons.SelectStringIsDialogueChoice(_condition))
-                return;
             list = ((AddonSelectString*)args.Addon.Address)->PopupMenu.PopupMenu.List;
         }
         else
@@ -114,30 +121,34 @@ public sealed unsafe class ChoiceAdapter : IChoiceAdapter
         _pending.Drop();
     }
 
+    // SelectString picks arrive through the list hook, CutSceneSelectString picks as addon events.
+    private void OnPicked(ListPick pick) => pick.Suppress = HoldPick(pick.AddonAddress, pick.Index);
+
     private void OnPreReceiveEvent(AddonEvent type, AddonArgs args)
     {
-        if (!_reported || args.Addon.Address != _openAddress || _tracker.Current == null
-            || args is not AddonReceiveEventArgs eventArgs)
+        if (args is not AddonReceiveEventArgs eventArgs || eventArgs.PreventOriginalRequested)
             return;
 
         var eventData = (AtkEventData*)eventArgs.AtkEventData;
         if (eventData == null || (AtkEventType)eventArgs.AtkEventType != AtkEventType.ListItemClick)
             return;
 
-        if (eventArgs.PreventOriginalRequested)
-            return;
+        if (HoldPick(args.Addon.Address, eventData->ListItemData.SelectedIndex))
+            eventArgs.PreventOriginal();
+    }
 
-        var index = eventData->ListItemData.SelectedIndex;
-        if (index < 0 || index >= _options.Count)
-            return;
+    private bool HoldPick(nint addonAddress, int index)
+    {
+        if (!_reported || addonAddress != _openAddress || _tracker.Current == null || index < 0 || index >= _options.Count)
+            return false;
 
         if (_client.RequestAdvance() == AdvanceDecision.Proceed)
-            return;
+            return false;
 
-        eventArgs.PreventOriginal();
         _pendingIndex = index;
         if (_client.State.CurrentPosition is { } position)
             _pending.Hold(position);
+        return true;
     }
 
     private void OnPreFinalize(AddonEvent type, AddonArgs args)

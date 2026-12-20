@@ -27,4 +27,12 @@ public interface ISyncClient : IDisposable
     bool ContinueWithoutWaiting();
 
     void ExitDialogue();
+
+    void OpenSkipPrompt();
+
+    void CloseSkipPrompt();
+
+    void SetCutscene(bool active);
+
+    AdvanceDecision RequestSkip();
 }

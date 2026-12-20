@@ -40,6 +40,8 @@ public sealed class Plugin : IDalamudPlugin
     private readonly IConnectionSettingsEditor _settingsEditor;
     private readonly ISyncClient _syncClient;
     private readonly ILocationReader _locationReader;
+    private readonly IListAddonTracker _listAddons;
+    private readonly IListPickHook _listPicks;
     private readonly IDialogueSessionTracker _sessionTracker;
     private readonly ITalkAdapter _talkAdapter;
     private readonly IChoiceAdapter _choiceAdapter;
@@ -61,7 +63,8 @@ public sealed class Plugin : IDalamudPlugin
         IDataManager dataManager,
         ISeStringEvaluator seStringEvaluator,
         IChatGui chatGui,
-        IPlayerState playerState)
+        IPlayerState playerState,
+        IGameInteropProvider gameInterop)
     {
         _pluginInterface = pluginInterface;
         _commandManager = commandManager;
@@ -96,12 +99,14 @@ public sealed class Plugin : IDalamudPlugin
         _syncClient = new SyncClient(CreateTransport(), new LineIdentity(), TimeProvider.System, coreLog);
         _locationReader = new LocationReader(objectTable, clientState);
 
+        _listAddons = new ListAddonTracker(new ListAddonClassifier(), addonLifecycle, gameGui, condition);
         _sessionTracker = new DialogueSessionTracker(
             new DialogueSessionRules(), new DialogueKeys(), _syncClient, condition, objectTable,
-            clientState, gameGui, addonLifecycle, configuration, coreLog);
+            clientState, gameGui, addonLifecycle, _listAddons, configuration, coreLog);
         var candidates = new LineCandidateSource(dataManager, seStringEvaluator, coreLog);
-        _choiceAdapter = new ChoiceAdapter(_syncClient, _sessionTracker, candidates, addonLifecycle, gameGui, condition, coreLog);
-        _skipPromptAdapter = new SkipPromptAdapter(_syncClient, _sessionTracker, addonLifecycle, gameGui, condition, coreLog);
+        _listPicks = new ListPickHook(gameInterop, addonLifecycle, gameGui, coreLog);
+        _choiceAdapter = new ChoiceAdapter(_syncClient, _sessionTracker, candidates, addonLifecycle, gameGui, _listAddons, _listPicks, coreLog);
+        _skipPromptAdapter = new SkipPromptAdapter(_syncClient, _sessionTracker, _listAddons, _listPicks, coreLog);
 
         _settingsEditor = new ConnectionSettingsEditor(_profiles, _syncClient);
         _mainWindow = new MainWindow(
@@ -112,12 +117,13 @@ public sealed class Plugin : IDalamudPlugin
             logService);
         _logWindow = new LogWindow(configuration, logService);
         _mainWindow.OpenLogRequested += ToggleLogWindow;
-        _overlay = new SyncOverlayController(_syncClient, new SyncOverlayView(TimeProvider.System), _skipPromptAdapter, framework);
+        _overlay = new SyncOverlayController(_syncClient, new SyncOverlayView(TimeProvider.System), _listAddons, framework);
 
         // The Talk click guard reads the windows and the overlay, so they exist before the adapter.
         _talkAdapter = new TalkAdapter(
             _syncClient, _sessionTracker, candidates, new TalkLineDetector(), new ReleasedAdvanceCheck(TimeProvider.System), addonLifecycle, gameGui,
-            new EchokrautIpcClient(pluginInterface), new OwnWindowHitTest(_mainWindow, _logWindow, _overlay), coreLog);
+            condition, new EchokrautIpcClient(pluginInterface), new OwnWindowHitTest(_mainWindow, _logWindow, _overlay),
+            new ListWindowHitTest(gameGui), coreLog);
 
         _commandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
@@ -152,8 +158,10 @@ public sealed class Plugin : IDalamudPlugin
         CloseIfOpen(_logWindow);
         _skipPromptAdapter.Dispose();
         _choiceAdapter.Dispose();
+        _listPicks.Dispose();
         _talkAdapter.Dispose();
         _sessionTracker.Dispose();
+        _listAddons.Dispose();
         _overlay.Dispose();
         // Disconnect queues the leave; Dispose lets the transport deliver it in the background.
         _syncClient.Disconnect();
@@ -168,6 +176,7 @@ public sealed class Plugin : IDalamudPlugin
     // Adapters run before the pump, so a release raised by the pump is acted on one update later.
     private void OnFrameworkUpdate(IFramework framework)
     {
+        _listPicks.Update();
         _sessionTracker.Update();
         _talkAdapter.Update();
         _choiceAdapter.Update();

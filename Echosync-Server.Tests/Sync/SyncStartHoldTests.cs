@@ -149,19 +149,45 @@ public class SyncStartHoldTests
         Assert.Equal(["a release 0 Line", "b groupState 3 Line [b:-C] nearby=0 hold=none"], h.Describe(outputs));
     }
 
-    [Theory]
-    [InlineData(LineKind.Choice)]
-    [InlineData(LineKind.Skip)]
-    public void NoStartHold_ForChoiceOrSkipAtLineIndexZero(LineKind kind)
+    [Fact]
+    public void NoStartHold_ForAChoiceAtLineIndexZero()
+    {
+        h.JoinAll("a", "b");
+        h.Location("b", 1);
+        h.PlaceInDialogue("a", 0, kind: LineKind.Choice);
+
+        var outputs = h.Ready("a", 0, LineKind.Choice);
+
+        Assert.Equal(["a release 0 Choice"], h.Describe(outputs));
+    }
+
+    [Fact]
+    public void NoStartHold_ForASkipGroupOfOne_NextToAnIdleMember()
     {
         Assert.True(h.Join("a", skip: CutsceneSkipMode.Synced).Succeeded);
         Assert.True(h.Join("b").Succeeded);
         h.Location("b", 1);
-        h.PlaceInDialogue("a", 0, kind: kind);
+        h.PlaceInDialogue("a", 0);
+        h.SkipPrompt("a");
 
-        var outputs = h.Ready("a", 0, kind);
+        var outputs = h.Ready("a", 0, LineKind.Skip);
 
-        Assert.Equal([$"a release 0 {kind}"], h.Describe(outputs));
+        Assert.Equal(["a release 0 Skip", "a groupState 0 Skip [] nearby=0 hold=none"], h.Describe(outputs));
+    }
+
+    [Fact]
+    public void StartHold_NearbyMemberWatchingACutsceneWithoutALine_IsNotNearby()
+    {
+        h.JoinAll("a", "b");
+        h.Location("b", 1);
+        h.Enter("b");
+        h.Cutscene("b");
+        h.PlaceInDialogue("a", 0);
+
+        var outputs = h.Ready("a", 0);
+
+        Assert.Equal(["a release 0 Line"], h.Releases(outputs));
+        Assert.DoesNotContain(outputs, o => o.Message is GroupStateMessage { HoldUntil: not null });
     }
 
     [Fact]

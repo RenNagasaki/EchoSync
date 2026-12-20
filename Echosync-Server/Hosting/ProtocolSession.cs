@@ -84,7 +84,8 @@ internal sealed class ProtocolSession(
                 connection.Close(ProtocolCloseCodes.Normal, "Left", flushPending: true);
                 break;
             case LocationMessage or DialogueEnterMessage or LineMessage or ReadyMessage
-                or ContinueWithoutWaitingMessage or DialogueExitMessage when membership is { } current:
+                or ContinueWithoutWaitingMessage or DialogueExitMessage or SkipPromptMessage or CutsceneMessage
+                when membership is { } current:
                 engine.Handle(connection, message);
                 feed.PublishMessage(current.Channel, current.MemberId, message);
                 break;

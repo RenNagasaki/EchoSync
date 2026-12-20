@@ -27,3 +27,6 @@
 
 ## Backlog
 - Shared game data library (rename the echoscd repo; dialogue line lookup NPC -> sheet rows in the style of Echokraut's harvest, moved out of `LineCandidateSource`), then use it here as a submodule. Blocks the M4 release: without it no line gets a row key (T6, T10 failed).
+- Cutscene lines with gender-dependent text (Er/Sie) get no row key (no NPC, so no candidates) and split by text
+  hash between same-language members. Fix: use the echodata cutscene text lookup (echodata Backlog "Cutscene text
+  lookup") as candidates for cutscene lines without a speaker.

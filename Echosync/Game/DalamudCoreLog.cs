@@ -19,5 +19,7 @@ public sealed class DalamudCoreLog : ICoreLog
 
     public void Info(string method, string message) => _log.Info(method, message, _eventId);
 
+    public void Warning(string method, string message) => _log.Warning(method, message, _eventId);
+
     public void Error(string method, string message) => _log.Error(method, message, _eventId);
 }

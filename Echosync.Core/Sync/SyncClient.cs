@@ -39,7 +39,11 @@ public sealed class SyncClient : ISyncClient
     private DialogueInfo? dialogue;
     private int nextLineIndex;
     private LineMessage? currentLine;
-    private bool freeSkipShown;
+    private bool skipPromptOpen;
+    private bool inCutscene;
+    private GroupSummary? skipGroup;
+    private int? skipHeldIndex;
+    private int skipResyncs;
 
     private bool holding;
     private LinePosition? heldPosition;
@@ -197,14 +201,19 @@ public sealed class SyncClient : ISyncClient
             return;
 
         EndHold();
+        EndSkipHold();
         dialogue = info;
         nextLineIndex = 0;
         occurrences.Reset();
         currentLine = null;
         releasedPosition = null;
-        freeSkipShown = false;
         ownGroup = null;
+        skipGroup = null;
         SendIfJoined(new DialogueEnterMessage(info.NpcKey, info.EventKey, info.Language));
+        if (skipPromptOpen && SkipMode == CutsceneSkipMode.Synced)
+            SendIfJoined(new SkipPromptMessage(true));
+        if (inCutscene)
+            SendIfJoined(new CutsceneMessage(true));
         log.Debug(nameof(EnterDialogue), $"enter npcKey={info.NpcKey} eventKey={info.EventKey} language={info.Language}");
         Publish();
     }
@@ -220,16 +229,14 @@ public sealed class SyncClient : ISyncClient
             return -1;
         }
 
-        EndHold();
-
-        if (line.Kind == LineKind.Skip && SkipMode == CutsceneSkipMode.Free)
+        if (line.Kind == LineKind.Skip)
         {
-            freeSkipShown = true;
-            Publish();
+            log.Error(nameof(ShowLine), "the skip prompt is not a line, ignored");
             return -1;
         }
 
-        freeSkipShown = false;
+        // The skip vote is not tied to a line: it lasts while the prompt is open.
+        EndHold();
         var index = nextLineIndex++;
         var (textHash, lineKey) = Identify(line, current.Character);
         currentLine = new LineMessage(index, line.Kind, textHash, lineKey);
@@ -244,7 +251,7 @@ public sealed class SyncClient : ISyncClient
 
     public AdvanceDecision RequestAdvance()
     {
-        if (disposed || !joined || freeSkipShown || currentLine is null)
+        if (disposed || !joined || currentLine is null)
             return AdvanceDecision.Proceed;
 
         if (holding)
@@ -274,12 +281,17 @@ public sealed class SyncClient : ISyncClient
             return;
 
         EndHold();
-        freeSkipShown = false;
         Publish();
     }
 
     public bool ContinueWithoutWaiting()
     {
+        if (!disposed && joined && skipHeldIndex is { } skipIndex)
+        {
+            transport.Send(new ContinueWithoutWaitingMessage(skipIndex, LineKind.Skip));
+            return true;
+        }
+
         if (disposed || !holding || heldPosition is not { } held || !joined)
         {
             log.Info(nameof(ContinueWithoutWaiting), "no held line, nothing to continue");
@@ -296,7 +308,10 @@ public sealed class SyncClient : ISyncClient
             return;
 
         EndHold();
-        freeSkipShown = false;
+        EndSkipHold();
+        skipPromptOpen = false;
+        inCutscene = false;
+        skipGroup = null;
         if (dialogue is null)
             return;
 
@@ -306,6 +321,63 @@ public sealed class SyncClient : ISyncClient
         ownGroup = null;
         SendIfJoined(new DialogueExitMessage());
         Publish();
+    }
+
+    public void OpenSkipPrompt()
+    {
+        if (disposed || skipPromptOpen)
+            return;
+
+        if (dialogue is null)
+        {
+            log.Error(nameof(OpenSkipPrompt), "skip prompt opened outside a dialogue, ignored");
+            return;
+        }
+
+        skipPromptOpen = true;
+        if (SkipMode == CutsceneSkipMode.Synced)
+            SendIfJoined(new SkipPromptMessage(true));
+        Publish();
+    }
+
+    public void CloseSkipPrompt()
+    {
+        if (disposed || !skipPromptOpen)
+            return;
+
+        skipPromptOpen = false;
+        EndSkipHold();
+        skipGroup = null;
+        if (SkipMode == CutsceneSkipMode.Synced)
+            SendIfJoined(new SkipPromptMessage(false));
+        Publish();
+    }
+
+    public void SetCutscene(bool active)
+    {
+        if (disposed || dialogue is null || inCutscene == active)
+            return;
+
+        inCutscene = active;
+        SendIfJoined(new CutsceneMessage(active));
+        Publish();
+    }
+
+    public AdvanceDecision RequestSkip()
+    {
+        if (disposed || !joined || !skipPromptOpen || SkipMode == CutsceneSkipMode.Free)
+            return AdvanceDecision.Proceed;
+
+        if (skipHeldIndex is not null)
+            return AdvanceDecision.Hold;
+
+        var index = currentLine?.LineIndex ?? -1;
+        skipHeldIndex = index;
+        skipResyncs = 0;
+        log.Info(nameof(RequestSkip), $"skip held, ready sent for line {index}");
+        transport.Send(new ReadyMessage(index, LineKind.Skip));
+        Publish();
+        return AdvanceDecision.Hold;
     }
 
     public void Dispose()
@@ -424,6 +496,12 @@ public sealed class SyncClient : ISyncClient
     {
         // Temporary M4 diagnostic (stuck barrier): remove with the fix.
         log.Info(nameof(OnGroupState), $"group line {m.LineIndex} {m.Kind} ready {m.Members.Count(member => member.Ready)}/{m.Members.Count} own line {currentLine?.LineIndex.ToString() ?? "-"}");
+        if (m.Kind == LineKind.Skip)
+        {
+            OnSkipGroupState(m);
+            return;
+        }
+
         if (currentLine is null || currentLine.LineIndex != m.LineIndex || currentLine.Kind != m.Kind)
             return;
 
@@ -432,8 +510,26 @@ public sealed class SyncClient : ISyncClient
             m.Members.Count(member => member.Ready), m.Members.Count, holdUntil, m.Members, m.NearbyCount, m.Others ?? []);
     }
 
+    // A skip state without the own member ends the vote for this member.
+    private void OnSkipGroupState(GroupStateMessage m)
+    {
+        if (dialogue is null || m.LineIndex != (currentLine?.LineIndex ?? -1))
+            return;
+
+        skipGroup = m.Members.Any(member => member.MemberId == memberId)
+            ? new GroupSummary(m.Members.Count(member => member.Ready), m.Members.Count, null, m.Members, 0, [])
+            : null;
+    }
+
     private void OnRelease(ReleaseMessage m)
     {
+        if (m.Kind == LineKind.Skip)
+        {
+            if (skipHeldIndex is not null)
+                ReleaseSkipHold();
+            return;
+        }
+
         // Temporary M4 diagnostic (stuck barrier): remove with the fix.
         log.Info(nameof(OnRelease), $"release line {m.LineIndex} {m.Kind} holding={holding} held={heldPosition?.LineIndex.ToString() ?? "-"}");
         if (!holding || heldPosition != new LinePosition(m.LineIndex, m.Kind))
@@ -461,8 +557,15 @@ public sealed class SyncClient : ISyncClient
                 lastError = new SyncError(m.Code, null, m.Message);
                 joinRetryAt = Now + SyncClientTimings.RateLimitRetry;
                 break;
-            case ErrorCode.NotReady or ErrorCode.NotJoined:
+            case ErrorCode.NotReady when m.Kind == LineKind.Skip:
+                OnSkipHoldRejected();
+                break;
+            case ErrorCode.NotReady:
                 OnHoldRejected();
+                break;
+            case ErrorCode.NotJoined:
+                OnHoldRejected();
+                OnSkipHoldRejected();
                 break;
             default:
                 lastError = new SyncError(m.Code, null, m.Message);
@@ -487,6 +590,23 @@ public sealed class SyncClient : ISyncClient
         transport.Send(new ReadyMessage(held.LineIndex, held.Kind));
     }
 
+    private void OnSkipHoldRejected()
+    {
+        if (skipHeldIndex is not { } index)
+            return;
+
+        if (skipResyncs > 0)
+        {
+            log.Info(nameof(OnSkipHoldRejected), "skip rejected again after a re-sync, skipping without the group");
+            ReleaseSkipHold();
+            return;
+        }
+
+        skipResyncs++;
+        SendStateSync();
+        transport.Send(new ReadyMessage(index, LineKind.Skip));
+    }
+
     private void SendStateSync()
     {
         if (location is { } snapshot)
@@ -497,6 +617,9 @@ public sealed class SyncClient : ISyncClient
             transport.Send(new DialogueEnterMessage(current.NpcKey, current.EventKey, current.Language));
             if (currentLine is not null)
                 transport.Send(currentLine);
+            if (skipPromptOpen && SkipMode == CutsceneSkipMode.Synced)
+                transport.Send(new SkipPromptMessage(true));
+            transport.Send(new CutsceneMessage(inCutscene));
         }
         else
         {
@@ -549,12 +672,12 @@ public sealed class SyncClient : ISyncClient
 
     private (string TextHash, string? LineKey) Identify(LineInput line, LocalCharacterName character)
     {
-        if (line.Kind == LineKind.Skip)
-            return (string.Empty, null);
-
         var normalized = line.Texts.Select(text => identity.Normalize(text, character)).ToList();
         var textHash = identity.TextHash(line.Kind, normalized);
         var rowKey = identity.ResolveRowKey(line.Texts, line.Candidates, character);
+        // A hub menu loops back to itself; members who looped a different number of times must still share keys.
+        if (line.Kind == LineKind.Choice)
+            occurrences.Reset();
         var lineKey = rowKey is null ? null : identity.LineKey(rowKey, occurrences.Next(rowKey));
         return (textHash, lineKey);
     }
@@ -604,10 +727,17 @@ public sealed class SyncClient : ISyncClient
         settings = null;
         members = [];
         ownGroup = null;
+        skipGroup = null;
     }
 
     private void FailOpen()
     {
+        if (skipHeldIndex is not null)
+        {
+            ReleaseSkipHold();
+            return;
+        }
+
         if (!holding || heldPosition is not { } released)
             return;
 
@@ -624,13 +754,38 @@ public sealed class SyncClient : ISyncClient
         holdResyncs = 0;
     }
 
+    private void EndSkipHold()
+    {
+        skipHeldIndex = null;
+        skipResyncs = 0;
+    }
+
+    // The skipped line counts as released on the server, so a held line ends without a Talk click
+    // and a later advance on it passes at once.
+    private void ReleaseSkipHold()
+    {
+        if (skipHeldIndex is not { } index)
+            return;
+
+        EndSkipHold();
+        EndHold();
+        skipGroup = null;
+        ownGroup = null;
+        if (currentLine is not null)
+            releasedPosition = new LinePosition(currentLine.LineIndex, currentLine.Kind);
+        Publish();
+        AdvanceReleased?.Invoke(new LinePosition(index, LineKind.Skip));
+    }
+
     private void Publish()
     {
         if (disposed)
             return;
 
         var position = currentLine is null ? null : new LinePosition(currentLine.LineIndex, currentLine.Kind);
-        var next = new SyncClientState(status, lastError, channel, memberId, settings, members, ownGroup, holding, position);
+        var skipHold = skipHeldIndex is { } skipIndex ? new LinePosition(skipIndex, LineKind.Skip) : null;
+        var next = new SyncClientState(status, lastError, channel, memberId, settings, members, ownGroup, holding, position,
+            skipPromptOpen, skipHold, skipGroup);
         if (next == State)
             return;
 

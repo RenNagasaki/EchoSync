@@ -80,6 +80,51 @@ public class DialogueTests : IAsyncLifetime
         Assert.Equal([new MemberInfo(aliceId, "Alice", true)], afterBotOff.Members);
     }
 
+    [Fact]
+    public async Task Bot_MirrorsTheSkipPromptCutsceneAndSkipReady_OfItsTarget()
+    {
+        var console = server.Services.GetRequiredService<IConsoleCommandHandler>();
+        using var alice = await server.ConnectAsync();
+        var aliceId = (await alice.HelloAndJoinAsync("room", displayName: "Alice", settings: new ChannelSettings(CutsceneSkipMode.Synced))).MemberId;
+        console.Execute("bot room pw 0");
+        var (withBot, _) = await alice.ReceiveUntilAsync<MembersMessage>(m => m.Members.Count == 2);
+        var botId = Assert.Single(withBot.Members, m => m.MemberId != aliceId).MemberId;
+        await EnterDialogue(alice);
+        await alice.SendAsync(new LineMessage(0, LineKind.Line, "h0"));
+        await alice.ReceiveUntilAsync<GroupStateMessage>(g => g.Members.Any(m => m.MemberId == botId));
+
+        await alice.SendAsync(new CutsceneMessage(true));
+        await alice.SendAsync(new SkipPromptMessage(true));
+        var (botInVote, _) = await alice.ReceiveUntilAsync<GroupStateMessage>(g =>
+            g.Kind == LineKind.Skip && g.Members.Count == 2);
+        await alice.SendAsync(new ReadyMessage(0, LineKind.Skip));
+        var (release, _) = await alice.ReceiveUntilAsync<ReleaseMessage>();
+        console.Execute("botoff");
+
+        Assert.Contains(botInVote.Members, member => member.MemberId == botId);
+        Assert.Equal(new ReleaseMessage(0, LineKind.Skip), release);
+    }
+
+    [Fact]
+    public async Task SkipPromptAndCutscene_AreRouted_AndTheWatcherGetsTheSkipState()
+    {
+        using var alice = await server.ConnectAsync();
+        using var bob = await server.ConnectAsync();
+        var aliceId = (await alice.HelloAndJoinAsync("room", displayName: "Alice", settings: new ChannelSettings(CutsceneSkipMode.Synced))).MemberId;
+        var bobId = (await bob.HelloAndJoinAsync("room", displayName: "Bob")).MemberId;
+        await EnterDialogue(alice);
+        await EnterDialogue(bob);
+
+        await alice.SendAsync(new CutsceneMessage(true));
+        await bob.SendAsync(new SkipPromptMessage(true));
+        var (aliceSkipState, before) = await alice.ReceiveUntilAsync<GroupStateMessage>(g => g.Kind == LineKind.Skip);
+
+        Assert.DoesNotContain(before, m => m is ErrorMessage);
+        Assert.Equal(-1, aliceSkipState.LineIndex);
+        Assert.Equal([(bobId, false), (aliceId, false)], ReadyFlags(aliceSkipState));
+        Assert.Empty(aliceSkipState.Others!);
+    }
+
     private static async Task EnterDialogue(TestClient client)
     {
         await client.SendAsync(new LocationMessage(1, 100, 0, 10, 0, 10));

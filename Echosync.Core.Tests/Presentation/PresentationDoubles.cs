@@ -59,6 +59,18 @@ internal sealed class RecordingSyncClient : ISyncClient
 
     public void ExitDialogue() => Calls.Add(nameof(ExitDialogue));
 
+    public void OpenSkipPrompt() => Calls.Add(nameof(OpenSkipPrompt));
+
+    public void CloseSkipPrompt() => Calls.Add(nameof(CloseSkipPrompt));
+
+    public void SetCutscene(bool active) => Calls.Add($"{nameof(SetCutscene)}({active})");
+
+    public AdvanceDecision RequestSkip()
+    {
+        Calls.Add(nameof(RequestSkip));
+        return AdvanceDecision.Proceed;
+    }
+
     public void Dispose() => Calls.Add(nameof(Dispose));
 }
 

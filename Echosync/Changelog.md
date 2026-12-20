@@ -14,8 +14,10 @@
 - Display name (up to 24 characters) that the other members see.
 - Sync overlay above the dialogue box: ready / waiting / disconnected per member, the ready count, who else in the
   same dialogue is behind or ahead, and a "Continue without waiting" button (also `/es continue`).
-- Choice dialogues are synced: the group waits until everyone has picked.
-- Synced cutscene skip per channel: everyone confirms the skip prompt, then all skip together.
+- Choice dialogues are synced: the group waits until everyone has picked. A menu the dialogue returns to stays in sync,
+  however often each player went through it before.
+- Synced cutscene skip per channel: everyone watching the cutscene picks Yes on the skip prompt, then all skip
+  together. Opening the prompt does not stop the dialogue sync, and the others see who is waiting for the skip.
 - Separate log window (`/es log`).
 
 ## Changed
@@ -28,3 +30,6 @@
 
 ## Known limitations
 - Auto-advance (the game's own or another plugin's) is not synced yet.
+- Different cutscenes in the same area and quest event wait for each other's skip.
+- After a skip released with "Continue without waiting", the line counters of the skipped and the waiting players can
+  differ for the rest of that quest event.

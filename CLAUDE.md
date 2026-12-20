@@ -27,7 +27,7 @@ Inherits all conventions from the parent `../CLAUDE.md`.
   `AddonController` in `KamiToolKit.Services.Controllers` (init callbacks `OnPostSetup`/`OnPostUpdate`/`OnFinalize`;
   `OnFinalize` and the update callbacks are skipped while the addon is not ready).
   Find a type with `grep -rn "class <Type>\b" Echotools/KamiToolKit --include='*.cs'`.
-- `echodata` (shared game data library, GitHub mirror with full history; pinned 2026-12-17 `df9ff1f`): plugin uses
+- `echodata` (shared game data library, GitHub mirror with full history; pinned 2026-12-20 `cc86ca5`): plugin uses
   `EchoData.Dialogue` (`NpcDialogueLookup`, `DialogueRowKeys`); API notes in `echodata/EchoData/Dialogue/CLAUDE.md`.
   It references Lumina with `PrivateAssets=all`, so Dalamud's Lumina is used at runtime; `check-plugin-zip.js` fails
   on any bundled `Lumina*.dll`. The CI clones submodules, so bump the pointer only to a commit already on GitHub.
@@ -41,10 +41,10 @@ Inherits all conventions from the parent `../CLAUDE.md`.
 - GitLab job `verify` (stage `verify`, every branch and tag pipeline, submodules cloned recursively for
   `Echotools/KamiToolKit`) mirrors `.claude/verify.js`: hook test, then
   build and test of `Echosync.sln` (Debug, x64, `EnableWindowsTargeting`) against the unpinned
-  `dalamud-distrib/latest.zip`; it logs the zip sha256 and the Dalamud version. `privacy-gate` and
-  `mirror-to-github` need it. No `ci-verify: full` marker yet.
+  `dalamud-distrib/latest.zip`; it logs the zip sha256 and the Dalamud version. `privacy-gate` and the
+  template job `mirror-to-github` need it (repo keys set only `needs:`). No `ci-verify: full` marker yet.
 - `.github/workflows/build-server-image.yml` publishes the ghcr image only on tags `server-v*` or manual dispatch,
-  never on branch pushes (the snapshot mirror would publish every unreleased server change as `:latest`).
+  never on branch pushes (the mirror would publish every unreleased server change as `:latest`).
 
 ## Release
 release-check: testplan=docs/release-testplan.md live=Echosync.png,docker-compose.yml,.github/workflows/build-server-image.yml,Echosync-Server/Dockerfile,README.md,site/**,.gitlab-ci.yml
@@ -57,7 +57,11 @@ release-check: testplan=docs/release-testplan.md live=Echosync.png,docker-compos
   `DialogueSessionTracker` (conditions/addons -> Core session rules, eventKey re-read every update), `TalkAdapter`,
   `ChoiceAdapter`, `SkipPromptAdapter` (suppress the input with `PreventOriginal()` on `Hold`, act on the matching
   `AdvanceReleased` in the next framework update only if the addon and position are unchanged; never inside PostDraw
-  or an ATK event; `TalkAdapter` re-clicks once via `Core/Game/ReleasedAdvanceCheck` when Talk still shows the
+  or an ATK event; SelectString picks (mouse and keyboard) reach only `PopupMenu.ReceiveEvent`, so `ListPickHook`
+  hooks it (vtable slot 2) and lets `ChoiceAdapter`/`SkipPromptAdapter` suppress a pick; `ListAddonTracker` classifies
+  each SelectString/CutSceneSelectString once per instance with `Core/Game/ListAddonClassifier` (skip prompt = a
+  SelectString under a cutscene flag, Yes 0 / No 1; latched until PreFinalize); `ListWindowHitTest` feeds the visible
+  list windows to `TalkClickPolicy`, because a list click also reaches Talk below it; `TalkAdapter` re-clicks once via `Core/Game/ReleasedAdvanceCheck` when Talk still shows the
   released line after 750 ms, and `SyncClient` lets an advance on an already released line pass), `LineCandidateSource` (echodata `NpcDialogueLookup` on the speaking NPC's ENpcBase id
   `DialogueContext.NpcBaseId` (event object, else target), rows evaluated with `ISeStringEvaluator`, empty and
   placeholder texts dropped by `Core/Game/CandidateTextFilter`, cached per NPC + language + character; logs
@@ -66,13 +70,16 @@ release-check: testplan=docs/release-testplan.md live=Echosync.png,docker-compos
   `Windows/Native/` (M3, KamiToolKit only, all decisions from `Echosync.Core/Presentation`): `MainWindow` (single page;
   inputs feed `ConnectionSettingsEditor` on Enter, unfocus or Connect/Apply, never per keystroke; fixed node pools,
   no dropdown), `LogWindow` (only data rows rebuilt),
-  `SyncOverlayController` + `SyncOverlayPanel` (Talk, and SelectYesno only when `ISkipPromptAdapter.IsSkipPrompt`;
-  fixed pool of 8 rows, icons in `OverlayIcons`), `OwnWindowHitTest` (own windows + overlay button -> `TalkAdapter`
+  `SyncOverlayController` + `SyncOverlayPanel` (Talk, and the SelectString skip prompt by the latched classification;
+  fixed pool of 8 rows plus a skip hint line, icons in `OverlayIcons`; the nodes live in KamiToolKit's `OverlayController`
+  layer BehindUserInterface and follow the addon's position and scale, because the game routes mouse input to a node
+  only inside the bounds of the addon it hangs on; Talk uses the parchment, the skip prompt a `WindowFrameNode`), `OwnWindowHitTest` (own windows + overlay button -> `TalkAdapter`
   suppresses those clicks via `TalkClickPolicy`). Commands: `/es` main window, `/es log`, `/es continue`.
   Connection settings and "connect at start" are per character (`Echosync.Core/Profiles`: `CharacterProfiles`, one
   JSON file per content id in `<config dir>/profiles/`, activated on `IClientState.Login`, cleared on `Logout`);
   the old `Configuration` connection fields only seed a new character (display name empty). `CharacterTaggedLog` prefixes every
-  core log line with the active display name (two instances can share one Dalamud log).
+  core log line with the active display name (two instances can share one Dalamud log; under XIV on Mac only the first
+  started instance writes `dalamud.log`, so the instance that has to be traced starts first).
   Unload: framework/UiBuilder/command handlers off, windows `Close()`, adapters, tracker, overlay, `Disconnect()`,
   client `Dispose()` (the transport flushes `leave` in the background), windows `Dispose()`, KamiToolKit.
   No `#if DEBUG` code (decision 2026-12-14): the auto-deployed Debug build runs the same code as the release; solo
@@ -81,9 +88,12 @@ release-check: testplan=docs/release-testplan.md live=Echosync.png,docker-compos
   - `Transport/` - `WebSocketSyncTransport` (`ClientWebSocket`, hello/welcome, single send loop, inbox drained by the
     consumer, generation numbers, ping after 15 s server silence, backoff 1/2/5/10/30 s, graceful close on dispose).
   - `Sync/` - `SyncClient` state machine, single-threaded (driven by `Pump()` on the consumer's thread, no timers),
-    fail-open rules, state sync after every `joined`, line counter and row-key occurrence.
+    fail-open rules, state sync after every `joined`, line counter and row-key occurrence (restarts at every choice line, so a hub menu
+    loop keeps its keys).
   - `Identity/` - `LineIdentity` (normalization, `textHash`, row key resolution, `lineKey`).
-  - `Game/` - pure game rules (`DialogueSessionRules`, `TalkLineDetector`, `DialogueKeys`).
+  - `Game/` - pure game rules (`DialogueSessionRules`: a cutscene flag alone starts a session and bypasses the
+    special NPC filter; `TalkLineDetector`, `DialogueKeys`, `ListAddonClassifier`, `DialogueReentry`: a new eventKey, a cutscene
+    flag turning on, or a changed npcKey at the first Talk box before any line re-enters the dialogue).
   - `Presentation/` - UI decisions as tested plain classes returning `UiText` (Loc key + args, resolved via
     `Loc.S`/`Loc.F`): `ConnectionStatusView`, `MemberListView`, `SyncOverlayView`, `ConnectionSettingsEditor`
     (active options = stored config; apply precedence server > channel > name/password rejoin > skip-only save),
@@ -100,7 +110,10 @@ release-check: testplan=docs/release-testplan.md live=Echosync.png,docker-compos
     Registry with atomic create/remove, PBKDF2 passwords, one lock per channel (a channel switch locks both in
     ordinal name order). Outputs are enqueued to `ISyncClient`s under the channel lock in engine order.
     Rule constants in `SyncConstants`; the empty-channel delay in `SyncEngineOptions`. Groups by `lineKey`
-    (language-independent) or by `lineIndex`; synced skip groups have a `Waiting` list of event participants.
+    (language-independent) or by `lineIndex`. The cutscene skip is a vote beside the line groups: skip groups =
+    members with an open `skipPrompt` (area + eventKey), their `Waiting` list = members of that area/event with
+    `cutscene active` and no open prompt; a skip ready lasts across lines while the prompt is open (its lineIndex is
+    not compared); a skip release also releases the member's current line.
     `groupState.others` lists the same-dialogue participants outside a group (re-sent when that list changes).
   - `Hosting/` - Kestrel host (`EchosyncServerHost.Build`), `/ws` endpoint, `/main` closes v1 clients with 1008,
     `ProtocolSession` enforces the connection rules, `WebSocketConnection` = bounded send queue + idle close,
@@ -118,19 +131,25 @@ release-check: testplan=docs/release-testplan.md live=Echosync.png,docker-compos
   `custom/<NNN>/<CustomTalk.Name>/<row>`, `DefaultTalk/<row>/<column>` with the full DefaultTalk row id (0x90000..).
 - `ISeStringEvaluator` resolves name and gender macros so row keys match across clients and languages; a row spread
   over several boxes resolves by containment; the event wraps the cutscene (same eventKey before and after a skip).
-- `PreventOriginal()` suppresses the Talk advance, the SelectString/CutSceneSelectString pick and SelectYesno Yes;
-  the synthetic Talk click passes PreReceiveEvent; controller confirm is `InputReceived` InputId 1 on Talk and
-  `ListItemClick` on choices; `FireCallbackInt(index)` picks an option, `FireCallbackInt(0)` answers Yes.
-- SelectYesno during `OccupiedInCutSceneEvent`/`WatchingCutscene` is the skip prompt (params Yes 0 / No 1); Talk raises
-  PostRefresh per box; choice options are filled at PostSetup.
+- `PreventOriginal()` suppresses the Talk advance and the CutSceneSelectString pick; the synthetic Talk click passes
+  PreReceiveEvent; controller confirm is `InputReceived` InputId 1 on Talk. Esc on Talk is InputId 3: it opens the skip
+  prompt in a skippable cutscene but advances Talk elsewhere (also with a "cannot skip" warning), so `TalkInputRule`
+  holds it like a confirm outside cutscene flags; unskippable cutscenes with a cutscene flag are unmeasured;
+  `FireCallbackInt(index)` picks an option. Controller picks on SelectString are unmeasured (assumed PopupMenu like
+  keyboard).
+- Measured 2026-12-17: the cutscene skip prompt is a SelectString (options Yes 0 / No 1) opened by Esc on Talk, with
+  `OccupiedInCutSceneEvent` set and `OccupiedInQuestEvent` either way; mouse and numpad picks of any SelectString
+  arrive only at `PopupMenu.ReceiveEvent` as `ListItemClick`; suppressing it keeps the prompt open and
+  `FireCallbackInt(0)` skips later; the same mouse click also reaches Talk below. The cutscene flag is set several
+  seconds before the first Talk box. Talk raises PostRefresh per box; choice options are filled at PostSetup.
 - Non-101 upgrade detection against the real 0.10 server / reverse proxy.
 
 ## M3 UI checks for M4 (unverified, built without game access)
-- Overlay placement above Talk and SelectYesno (overlap with the Echokraut toolbar, clipping); icon ids in
+- Overlay placement above Talk and the skip prompt (SelectString) (overlap with the Echokraut toolbar, clipping); icon ids in
   `OverlayIcons` (60081/60082/61502 are guesses).
-- The overlay Continue button neither advances Talk nor answers SelectYesno, and does call continue; clicks in the
+- The overlay Continue button neither advances Talk nor picks a list option, and does call continue; clicks in the
   main and log windows over Talk never advance it, at HUD scale 100 % and above (right/bottom strip).
-- Skip-prompt overlay only on the cutscene skip prompt (not teleport/discard), also when SelectYesno is open at load;
+- Skip-prompt overlay only on the cutscene skip prompt (not teleport/discard), also when the prompt is open at load;
   choices show the Talk overlay only while Talk is visible.
 - Unload with both windows open and a focused input, and while Talk is open; Echosync has no close-wait or focus
   guard like Echokraut's `NativeWindowManager` (add one if this crashes).
@@ -139,4 +158,4 @@ release-check: testplan=docs/release-testplan.md live=Echosync.png,docker-compos
 
 ## Git-Remotes
 - `origin` → privates GitLab, Projekt `echotools/echosync` (Hauptremote, hierhin pushen).
-- `github` → `https://github.com/RenNagasaki/Echosync.git`: Nur-Lese-Spiegel, den der CI-Job `mirror-to-github` (`.gitlab-ci.yml`) bei jedem Push auf den Default-Branch `main` oder einem Tag als Snapshot befüllt (seit 2026-11-23: ein elternloser Commit des aktuellen Baums, keine Historie; `privacy-gate` im `tree`-Modus; alte Refs auf GitHub behalten die alte Historie; nie `--mirror`, sonst gehen GitHub-Release-Tags verloren). Nicht direkt nach GitHub pushen: der Job pusht mit `--force` und überschreibt das.
+- `github` → `https://github.com/RenNagasaki/Echosync.git`: read-only full-history mirror (since 2026-12-18; history rewritten by the privacy cleanup, all SHAs and the 19 tags changed). The shared template `tools/ci/github-mirror.gitlab-ci.yml` of private/claude pushes the default branch fast-forward and new tags without force after `privacy-gate` (history mode); an existing GitHub tag is never moved. Never push to GitHub directly.

@@ -103,6 +103,35 @@ public class SyncClientDialogueTests
     }
 
     [Fact]
+    public void RowKeyOccurrence_RestartsAtEveryChoice_SoAHubMenuLoopKeepsItsKeys()
+    {
+        using var h = Joined();
+        h.Client.EnterDialogue(SyncClientHarness.Dialogue);
+        h.ClearSent();
+        var menu = new LineInput(LineKind.Choice, ["Row A text", "Row B text"], [RowA, RowB]);
+
+        h.ShowTalk("Row A text", RowA, RowB);
+        h.Client.ShowLine(menu);
+        h.ShowTalk("Row B text", RowA, RowB);
+        h.Client.ShowLine(menu);
+        h.ShowTalk("Row B text", RowA, RowB);
+        h.Client.ShowLine(menu);
+
+        const string menuHash = "H:Row A text|Row B text";
+        const string menuKey = "K:quest/000/Sheet/1\nquest/000/Sheet/2#0";
+        Assert.Equal(
+            [
+                new LineMessage(0, LineKind.Line, "H:Row A text", "K:quest/000/Sheet/1#0"),
+                new LineMessage(1, LineKind.Choice, menuHash, menuKey),
+                new LineMessage(2, LineKind.Line, "H:Row B text", "K:quest/000/Sheet/2#0"),
+                new LineMessage(3, LineKind.Choice, menuHash, menuKey),
+                new LineMessage(4, LineKind.Line, "H:Row B text", "K:quest/000/Sheet/2#0"),
+                new LineMessage(5, LineKind.Choice, menuHash, menuKey),
+            ],
+            h.Sent);
+    }
+
+    [Fact]
     public void StateSync_AfterFirstJoinMidDialogue_SendsLocationEnterAndLine()
     {
         using var h = new SyncClientHarness();
@@ -120,6 +149,7 @@ public class SyncClientDialogueTests
                 new LocationMessage(40, 132, 1, 10f, 0f, 20f),
                 new DialogueEnterMessage("npc:1003", "event:66045", "de"),
                 new LineMessage(1, LineKind.Line, "H:b"),
+                new CutsceneMessage(false),
             ],
             h.Sent);
     }
@@ -145,6 +175,7 @@ public class SyncClientDialogueTests
                 new LocationMessage(40, 132, 1, 10f, 0f, 20f),
                 new DialogueEnterMessage("npc:1003", "event:66045", "de"),
                 new LineMessage(0, LineKind.Line, "H:a"),
+                new CutsceneMessage(false),
             ],
             h.Sent);
         Assert.Equal(SyncConnectionStatus.Joined, h.Client.State.Status);
@@ -168,6 +199,7 @@ public class SyncClientDialogueTests
                 h.ExpectedJoin(resumeToken: "tok-1"),
                 new DialogueEnterMessage("npc:1003", "event:66045", "de"),
                 new LineMessage(0, LineKind.Line, "H:a"),
+                new CutsceneMessage(false),
             ],
             h.Sent);
     }

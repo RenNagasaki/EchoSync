@@ -56,6 +56,10 @@ internal sealed class SilentLog : ICoreLog
     {
     }
 
+    public void Warning(string method, string message)
+    {
+    }
+
     public void Error(string method, string message)
     {
     }

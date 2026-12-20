@@ -1,3 +1,4 @@
+using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.Addon.Lifecycle;
 using Dalamud.Game.Addon.Lifecycle.AddonArgTypes;
 using Dalamud.Plugin.Services;
@@ -16,10 +17,10 @@ public sealed unsafe class TalkAdapter : ITalkAdapter
 {
     // Same advance rule as Echokraut: a click with this modifier bit set does not advance the Talk box.
     public const byte NonAdvancingClickModifier = 0b0001_0000;
-    public const int ConfirmInputId = 1;
 
     private readonly ISyncClient _client;
     private readonly IDialogueSessionTracker _tracker;
+    private readonly ICondition _condition;
     private readonly ILineCandidateSource _candidates;
     private readonly ITalkLineDetector _detector;
     private readonly IReleasedAdvanceCheck _advanceCheck;
@@ -27,6 +28,7 @@ public sealed unsafe class TalkAdapter : ITalkAdapter
     private readonly IGameGui _gameGui;
     private readonly IEchokrautIpcClient _echokraut;
     private readonly IOwnWindowHitTest _ownWindows;
+    private readonly IListWindowHitTest _listWindows;
     private readonly ICoreLog _log;
     private readonly PendingAdvance _pending = new();
 
@@ -44,8 +46,10 @@ public sealed unsafe class TalkAdapter : ITalkAdapter
         IReleasedAdvanceCheck advanceCheck,
         IAddonLifecycle addonLifecycle,
         IGameGui gameGui,
+        ICondition condition,
         IEchokrautIpcClient echokraut,
         IOwnWindowHitTest ownWindows,
+        IListWindowHitTest listWindows,
         ICoreLog log)
     {
         _client = client;
@@ -55,8 +59,10 @@ public sealed unsafe class TalkAdapter : ITalkAdapter
         _advanceCheck = advanceCheck;
         _addonLifecycle = addonLifecycle;
         _gameGui = gameGui;
+        _condition = condition;
         _echokraut = echokraut;
         _ownWindows = ownWindows;
+        _listWindows = listWindows;
         _log = log;
 
         _client.AdvanceReleased += _pending.OnReleased;
@@ -139,13 +145,9 @@ public sealed unsafe class TalkAdapter : ITalkAdapter
             return;
 
         var eventType = (AtkEventType)eventArgs.AtkEventType;
-        // Temporary M4 diagnostic (Esc desync): remove once the input id of Esc on Talk is measured.
-        if (eventType is not (AtkEventType.MouseMove or AtkEventType.MouseOver or AtkEventType.MouseOut))
-            _log.Info(nameof(OnPreReceiveEvent), $"Talk event {eventType} param={eventArgs.EventParam} input={eventData->InputData.InputId}");
-
         var isClick = eventType == AtkEventType.MouseClick
                       && ((byte)eventData->MouseData.Modifier & NonAdvancingClickModifier) == 0;
-        var isConfirm = eventType == AtkEventType.InputReceived && eventData->InputData.InputId == ConfirmInputId;
+        var isConfirm = eventType == AtkEventType.InputReceived && IsAdvanceInput((int)eventData->InputData.InputId);
         if (!isClick && !isConfirm)
             return;
 
@@ -185,6 +187,16 @@ public sealed unsafe class TalkAdapter : ITalkAdapter
             _pending.Hold(position);
     }
 
+    private bool IsAdvanceInput(int inputId)
+    {
+        if (inputId != TalkInputRule.CancelInputId)
+            return TalkInputRule.IsAdvance(inputId, false);
+
+        var inCutscene = DialogueAddons.InCutscene(_condition);
+        _log.Info(nameof(IsAdvanceInput), $"Esc on Talk: inCutscene={inCutscene}, {(inCutscene ? "passes for the skip prompt" : "handled as advance")}");
+        return TalkInputRule.IsAdvance(inputId, inCutscene);
+    }
+
     private void ClickAdvance(AddonTalk* talk)
     {
         _passClick = true;
@@ -195,6 +207,7 @@ public sealed unsafe class TalkAdapter : ITalkAdapter
         TalkClickPolicy.Decide(
             new ScreenPoint(eventData->MouseData.PosX, eventData->MouseData.PosY),
             _ownWindows.GetOwnRectangles(),
+            _listWindows.GetVisibleRectangles(),
             click => _echokraut.IsClickInEchokrautToolbar((int)click.X, (int)click.Y));
 
     private void OnPostRefresh(AddonEvent type, AddonArgs args) => _refreshed = true;

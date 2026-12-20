@@ -54,7 +54,9 @@ public sealed class ProtocolCodec : IProtocolCodec
         DialogueEnterMessage enter => ProtocolLimits.IsValidKey(enter.NpcKey)
                                       && ProtocolLimits.IsValidKey(enter.EventKey)
                                       && ProtocolLimits.IsValidKey(enter.Language),
-        LineMessage line => ProtocolLimits.IsValidKey(line.TextHash) && ProtocolLimits.IsValidOptionalKey(line.LineKey),
+        LineMessage line => line.Kind != LineKind.Skip
+                            && ProtocolLimits.IsValidKey(line.TextHash)
+                            && ProtocolLimits.IsValidOptionalKey(line.LineKey),
         _ => true,
     };
 

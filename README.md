@@ -15,6 +15,7 @@ Echosync synchronises FFXIV dialogue progression between players. When you and y
 - **Never blocks the game** — when the server is unreachable or the connection drops, dialogue advances normally.
 - **Solo passthrough** — if you start a dialogue alone and no synced players are nearby, dialogue advances normally.
 - **Special NPC filter** — optionally restrict syncing to NPCs with a marker above their head (quest givers, etc.).
+  Cutscenes and the cutscene skip prompt are always synced.
 - **Connect at start** — auto-connect to the sync server when the plugin loads.
 - **Password-protected channels** — each channel requires a password so only your group can join.
 - **Server bot** — the server can spawn a bot that mirrors a real player's dialogue, useful for solo testing.

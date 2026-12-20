@@ -143,13 +143,57 @@ public class ProtocolCodecTests
     }
 
     [Fact]
-    public void Line_SkipWithEmptyHash_RoundTrips()
+    public void Line_KindSkip_IsBadMessage()
     {
-        var decoded = RoundTrip(new LineMessage(7, LineKind.Skip, ""));
+        AssertBadMessage("""{"type":"line","lineIndex":7,"kind":"skip","textHash":""}""");
+    }
 
-        Assert.Equal(7, decoded.LineIndex);
-        Assert.Equal(LineKind.Skip, decoded.Kind);
-        Assert.Equal("", decoded.TextHash);
+    [Fact]
+    public void SkipPrompt_EncodesExactJson_AndRoundTrips()
+    {
+        var message = new SkipPromptMessage(true);
+
+        Assert.Equal("""{"type":"skipPrompt","open":true}""", codec.Encode(message));
+        Assert.True(RoundTrip(message).Open);
+        Assert.False(RoundTrip(new SkipPromptMessage(false)).Open);
+    }
+
+    [Fact]
+    public void SkipPrompt_WithoutOpen_IsBadMessage()
+    {
+        AssertBadMessage("""{"type":"skipPrompt"}""");
+    }
+
+    [Fact]
+    public void Cutscene_EncodesExactJson_AndRoundTrips()
+    {
+        var message = new CutsceneMessage(true);
+
+        Assert.Equal("""{"type":"cutscene","active":true}""", codec.Encode(message));
+        Assert.True(RoundTrip(message).Active);
+    }
+
+    [Fact]
+    public void Cutscene_WithoutActive_IsBadMessage()
+    {
+        AssertBadMessage("""{"type":"cutscene","cutsceneKey":"MANWIL005"}""");
+    }
+
+    [Fact]
+    public void Cutscene_WithUnknownKeyField_IgnoresIt()
+    {
+        Assert.True(codec.TryDecode("""{"type":"cutscene","active":false,"cutsceneKey":"MANWIL005"}""", out var decoded, out _));
+        Assert.False(Assert.IsType<CutsceneMessage>(decoded).Active);
+    }
+
+    [Fact]
+    public void Error_NotReadyWithKind_EncodesExactJson_AndRoundTrips()
+    {
+        var message = new ErrorMessage(ErrorCode.NotReady, "stale", LineKind.Skip);
+
+        Assert.Equal("""{"type":"error","code":"notReady","message":"stale","kind":"skip"}""", codec.Encode(message));
+        Assert.Equal(LineKind.Skip, RoundTrip(message).Kind);
+        Assert.Null(RoundTrip(new ErrorMessage(ErrorCode.NotReady, "stale")).Kind);
     }
 
     [Fact]

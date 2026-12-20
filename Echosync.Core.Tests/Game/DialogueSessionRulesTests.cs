@@ -49,12 +49,23 @@ public class DialogueSessionRulesTests
         Assert.Equal(DialogueSessionSignal.Start,
             _rules.Update(Input(cutSceneEvent: true, watchingCutscene: true, skipPromptVisible: true)));
 
-    [Fact]
-    public void NoStart_CutsceneFlagsAlone()
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Start_CutsceneFlagAloneWithoutTalk(bool cutSceneEvent, bool watching)
     {
-        Assert.Equal(DialogueSessionSignal.None, _rules.Update(Input(cutSceneEvent: true, watchingCutscene: true)));
-        Assert.False(_rules.InSession);
+        Assert.Equal(DialogueSessionSignal.Start, _rules.Update(Input(cutSceneEvent: cutSceneEvent, watchingCutscene: watching)));
+        Assert.True(_rules.InSession);
     }
+
+    [Fact]
+    public void Start_Cutscene_IgnoresTheOnlySpecialNpcsFilter() =>
+        Assert.Equal(DialogueSessionSignal.Start,
+            _rules.Update(Input(questEvent: true, cutSceneEvent: true, hasTarget: true, onlySpecialNpcs: true)));
+
+    [Fact]
+    public void NoStart_CutsceneFlagAtTheSummoningBell() =>
+        Assert.Equal(DialogueSessionSignal.None, _rules.Update(Input(cutSceneEvent: true, summoningBell: true)));
 
     [Fact]
     public void NoStart_ChoiceOrSkipPromptWithoutEventCondition()

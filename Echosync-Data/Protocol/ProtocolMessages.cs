@@ -14,6 +14,8 @@ namespace Echosync.Data.Protocol;
 [JsonDerivedType(typeof(ReadyMessage), "ready")]
 [JsonDerivedType(typeof(ContinueWithoutWaitingMessage), "continueWithoutWaiting")]
 [JsonDerivedType(typeof(DialogueExitMessage), "dialogueExit")]
+[JsonDerivedType(typeof(SkipPromptMessage), "skipPrompt")]
+[JsonDerivedType(typeof(CutsceneMessage), "cutscene")]
 [JsonDerivedType(typeof(PingMessage), "ping")]
 [JsonDerivedType(typeof(MembersMessage), "members")]
 [JsonDerivedType(typeof(GroupStateMessage), "groupState")]
@@ -69,6 +71,10 @@ public sealed record ContinueWithoutWaitingMessage(int LineIndex, LineKind Kind)
 
 public sealed record DialogueExitMessage : ProtocolMessage;
 
+public sealed record SkipPromptMessage(bool Open) : ProtocolMessage;
+
+public sealed record CutsceneMessage(bool Active) : ProtocolMessage;
+
 public sealed record PingMessage : ProtocolMessage;
 
 public sealed record MembersMessage(IReadOnlyList<MemberInfo> Members) : ProtocolMessage;
@@ -85,4 +91,5 @@ public sealed record ReleaseMessage(int LineIndex, LineKind Kind) : ProtocolMess
 
 public sealed record PongMessage : ProtocolMessage;
 
-public sealed record ErrorMessage(ErrorCode Code, string Message) : ProtocolMessage;
+// Kind names the rejected ready or continue for notReady, so a client with a line and a skip hold re-syncs the right one.
+public sealed record ErrorMessage(ErrorCode Code, string Message, LineKind? Kind = null) : ProtocolMessage;

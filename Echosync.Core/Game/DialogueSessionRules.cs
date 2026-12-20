@@ -25,10 +25,12 @@ public sealed class DialogueSessionRules : IDialogueSessionRules
 
     private DialogueSessionSignal UpdateOutsideSession(DialogueSessionInput input, bool inEvent)
     {
-        if (!inEvent || !PassesNpcFilter(input))
+        // A cutscene alone is a session, so members watching it wait for a synced skip before the first Talk box.
+        var inCutscene = input.OccupiedInCutSceneEvent || input.WatchingCutscene;
+        if (!inEvent || (!inCutscene && !PassesNpcFilter(input)))
             return DialogueSessionSignal.None;
 
-        var dialogueShown = (input.TalkVisible && !input.TalkTeardown) || input.ChoiceVisible || input.SkipPromptVisible;
+        var dialogueShown = (input.TalkVisible && !input.TalkTeardown) || input.ChoiceVisible || input.SkipPromptVisible || inCutscene;
         if (!dialogueShown)
             return DialogueSessionSignal.None;
 

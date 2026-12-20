@@ -23,10 +23,12 @@ public sealed unsafe class DialogueSessionTracker : IDialogueSessionTracker
     private readonly IClientState _clientState;
     private readonly IGameGui _gameGui;
     private readonly IAddonLifecycle _addonLifecycle;
+    private readonly IListAddonTracker _listAddons;
     private readonly Configuration _configuration;
     private readonly ICoreLog _log;
 
     private bool _talkTeardown;
+    private bool _wasInCutscene;
 
     public DialogueSessionTracker(
         IDialogueSessionRules rules,
@@ -37,6 +39,7 @@ public sealed unsafe class DialogueSessionTracker : IDialogueSessionTracker
         IClientState clientState,
         IGameGui gameGui,
         IAddonLifecycle addonLifecycle,
+        IListAddonTracker listAddons,
         Configuration configuration,
         ICoreLog log)
     {
@@ -48,6 +51,7 @@ public sealed unsafe class DialogueSessionTracker : IDialogueSessionTracker
         _clientState = clientState;
         _gameGui = gameGui;
         _addonLifecycle = addonLifecycle;
+        _listAddons = listAddons;
         _configuration = configuration;
         _log = log;
 
@@ -77,33 +81,46 @@ public sealed unsafe class DialogueSessionTracker : IDialogueSessionTracker
         }
 
         var target = player.TargetObject;
+        var talkVisible = DialogueAddons.IsVisible(_gameGui, DialogueAddons.Talk);
         var input = new DialogueSessionInput(
             _condition[ConditionFlag.OccupiedInQuestEvent],
             _condition[ConditionFlag.OccupiedInCutSceneEvent],
             _condition[ConditionFlag.OccupiedInEvent],
             _condition[ConditionFlag.WatchingCutscene],
             _condition[ConditionFlag.OccupiedSummoningBell],
-            DialogueAddons.IsVisible(_gameGui, DialogueAddons.Talk),
+            talkVisible,
             teardown,
-            IsChoiceVisible(),
-            DialogueAddons.SelectYesnoIsSkipPrompt(_condition) && DialogueAddons.IsVisible(_gameGui, DialogueAddons.SelectYesno),
+            _listAddons.IsDialogueChoiceVisible(),
+            _listAddons.VisibleSkipPrompt() != 0,
             target != null,
             target != null && ((GameObjectStruct*)target.Address)->NamePlateIconId != 0,
             _configuration.OnlySpecialNpcs);
 
+        var targetBaseId = target?.BaseId ?? 0;
+        var inCutscene = DialogueAddons.InCutscene(_condition);
         switch (_rules.Update(input))
         {
             case DialogueSessionSignal.Start:
-                Enter(player.Name.TextValue, target?.BaseId ?? 0);
+                Enter(player.Name.TextValue, targetBaseId, "session start");
                 break;
             case DialogueSessionSignal.End:
                 End();
-                break;
+                return;
             default:
-                if (_rules.InSession && Current is { } current && ReadEventKey() != current.EventKey)
-                    Enter(player.Name.TextValue, target?.BaseId ?? 0);
+                if (!_rules.InSession || Current is not { } current)
+                    break;
+                var read = BuildContext(player.Name.TextValue, targetBaseId);
+                var reason = DialogueReentry.Decide(new ReentryInput(
+                    current.EventKey, read.EventKey, _wasInCutscene, inCutscene,
+                    _client.State.CurrentPosition != null, talkVisible, current.NpcKey, read.NpcKey));
+                if (reason != ReentryReason.None)
+                    Enter(player.Name.TextValue, targetBaseId, reason.ToString());
                 break;
         }
+
+        _wasInCutscene = inCutscene;
+        if (_rules.InSession)
+            _client.SetCutscene(inCutscene);
     }
 
     public void Dispose()
@@ -113,29 +130,28 @@ public sealed unsafe class DialogueSessionTracker : IDialogueSessionTracker
 
     private void OnTalkFinalize(AddonEvent type, AddonArgs args) => _talkTeardown = true;
 
-    private bool IsChoiceVisible() =>
-        (DialogueAddons.SelectStringIsDialogueChoice(_condition) && DialogueAddons.IsVisible(_gameGui, DialogueAddons.SelectString))
-        || DialogueAddons.IsVisible(_gameGui, DialogueAddons.CutSceneSelectString);
+    private void Enter(string characterName, uint targetBaseId, string reason)
+    {
+        var context = BuildContext(characterName, targetBaseId);
+        _log.Info(nameof(Enter), $"enter ({reason}) npcKey={context.NpcKey} eventKey={context.EventKey}");
+        Current = context;
+        _client.EnterDialogue(new DialogueInfo(context.NpcKey, context.EventKey, context.Language, context.Character));
+        DialogueEntered?.Invoke(context);
+    }
 
-    private void Enter(string characterName, uint targetBaseId)
+    private DialogueContext BuildContext(string characterName, uint targetBaseId)
     {
         var framework = EventFramework.Instance();
         var state1 = framework != null ? framework->EventState1 : default;
         var state2 = framework != null ? framework->EventState2 : default;
-        _log.Info(nameof(Enter), $"event state1 id={state1.EventId.Id:X8} content={(ushort)state1.EventId.ContentId:X4} state2 id={state2.EventId.Id:X8} content={(ushort)state2.EventId.ContentId:X4}");
-
         var eventState = state1.EventId.Id != 0 ? state1 : state2;
         var eventObjectBaseId = eventState.EventId.Id != 0 ? BaseIdOf(eventState) : 0;
-        var context = new DialogueContext(
+        return new DialogueContext(
             _keys.NpcKey(eventObjectBaseId, targetBaseId),
             _keys.EventKey(state1.EventId.Id, state2.EventId.Id),
             _keys.NpcBaseId(eventObjectBaseId, targetBaseId),
             _keys.LanguageCode((GameLanguage)(int)_clientState.ClientLanguage),
             new LocalCharacterName(characterName));
-
-        Current = context;
-        _client.EnterDialogue(new DialogueInfo(context.NpcKey, context.EventKey, context.Language, context.Character));
-        DialogueEntered?.Invoke(context);
     }
 
     private void End()
@@ -143,14 +159,6 @@ public sealed unsafe class DialogueSessionTracker : IDialogueSessionTracker
         Current = null;
         _client.ExitDialogue();
         DialogueEnded?.Invoke();
-    }
-
-    private string ReadEventKey()
-    {
-        var framework = EventFramework.Instance();
-        if (framework == null)
-            return _keys.EventKey(0, 0);
-        return _keys.EventKey(framework->EventState1.EventId.Id, framework->EventState2.EventId.Id);
     }
 
     // The object id only looks the object up; the key itself is built from the BaseId.

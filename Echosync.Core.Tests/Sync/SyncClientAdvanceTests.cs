@@ -218,36 +218,6 @@ public class SyncClientAdvanceTests
     }
 
     [Fact]
-    public void FreeSkip_ProceedsWithoutMessages_AndConsumesNoIndex()
-    {
-        using var h = JoinedOnLine(lines: 2, CutsceneSkipMode.Free);
-
-        var skipIndex = h.Client.ShowLine(new LineInput(LineKind.Skip, [], []));
-        var decision = h.Client.RequestAdvance();
-        var nextIndex = h.ShowTalk("after the cutscene");
-
-        Assert.Equal(-1, skipIndex);
-        Assert.Equal(AdvanceDecision.Proceed, decision);
-        Assert.Equal(2, nextIndex);
-        Assert.Equal([new LineMessage(2, LineKind.Line, "H:after the cutscene")], h.Sent);
-    }
-
-    [Fact]
-    public void SyncedSkip_ReportsPositionAndHolds()
-    {
-        using var h = JoinedOnLine(lines: 2, CutsceneSkipMode.Synced);
-
-        var skipIndex = h.Client.ShowLine(new LineInput(LineKind.Skip, [], []));
-        var decision = h.Client.RequestAdvance();
-        h.Receive(new ReleaseMessage(2, LineKind.Skip));
-
-        Assert.Equal(2, skipIndex);
-        Assert.Equal(AdvanceDecision.Hold, decision);
-        Assert.Equal([new LineMessage(2, LineKind.Skip, ""), new ReadyMessage(2, LineKind.Skip)], h.Sent);
-        Assert.Equal([new LinePosition(2, LineKind.Skip)], h.Released);
-    }
-
-    [Fact]
     public void NotReadyWhileHolding_ResyncsOnce_ThenFailsOpen()
     {
         using var h = JoinedOnLine(lines: 2);
@@ -262,6 +232,7 @@ public class SyncClientAdvanceTests
                 new LocationMessage(40, 132, 1, 10f, 0f, 20f),
                 new DialogueEnterMessage("npc:1003", "event:66045", "de"),
                 new LineMessage(1, LineKind.Line, "H:text 1"),
+                new CutsceneMessage(false),
                 new ReadyMessage(1, LineKind.Line),
             ],
             h.Sent);

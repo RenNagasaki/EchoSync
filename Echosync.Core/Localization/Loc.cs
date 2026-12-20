@@ -313,6 +313,12 @@ public static class Loc
             [GameLanguage.French] = "En attente de {0} joueurs \u00e0 proximit\u00e9 : {1} s",
             [GameLanguage.Japanese] = "\u8fd1\u304f\u306e\u30d7\u30ec\u30a4\u30e4\u30fc{0}\u4eba\u3092\u5f85\u3063\u3066\u3044\u307e\u3059\uff1a{1}\u79d2",
         },
+        ["Waiting for skip: {0}/{1}"] = new()
+        {
+            [GameLanguage.German] = "Warte auf Skip: {0}/{1}",
+            [GameLanguage.French] = "En attente du passage : {0}/{1}",
+            [GameLanguage.Japanese] = "\u30b9\u30ad\u30c3\u30d7\u5f85\u3061\uff1a{0}/{1}",
+        },
         ["Continue without waiting"] = new()
         {
             [GameLanguage.German] = "Ohne Warten fortfahren",

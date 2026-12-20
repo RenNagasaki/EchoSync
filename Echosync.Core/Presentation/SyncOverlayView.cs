@@ -29,7 +29,8 @@ public sealed record SyncOverlayModel(
     IReadOnlyList<UiText> Elsewhere,
     IReadOnlyList<UiText> OthersLines,
     UiText? StartHold,
-    bool ContinueEnabled)
+    bool ContinueEnabled,
+    UiText? SkipHint = null)
 {
     public static SyncOverlayModel Hidden { get; } = new(false, OverlayKind.Talk, [], null, null, [], [], [], [], null, false);
 
@@ -45,7 +46,8 @@ public sealed record SyncOverlayModel(
         && Elsewhere.SequenceEqual(other.Elsewhere)
         && OthersLines.SequenceEqual(other.OthersLines)
         && Equals(StartHold, other.StartHold)
-        && ContinueEnabled == other.ContinueEnabled;
+        && ContinueEnabled == other.ContinueEnabled
+        && Equals(SkipHint, other.SkipHint);
 
     public override int GetHashCode() => HashCode.Combine(Visible, Kind, Rows.Count, ReadyCount, StartHold, ContinueEnabled);
 }
@@ -65,6 +67,7 @@ public sealed class SyncOverlayView : ISyncOverlayView
     public const string ElsewhereKey = "Elsewhere in this dialogue: {0}";
     public const string StartHoldKey = "Waiting for {0} nearby players: {1} s";
     public const string ContinueKey = "Continue without waiting";
+    public const string SkipHintKey = "Waiting for skip: {0}/{1}";
 
     private readonly TimeProvider time;
 
@@ -76,26 +79,21 @@ public sealed class SyncOverlayView : ISyncOverlayView
     public static IReadOnlyList<string> AllKeys { get; } =
     [
         MemberPresentation.AnonymousKey, MemberPresentation.MoreKey, ReadyCountKey, BehindKey, AheadKey, ElsewhereKey,
-        StartHoldKey, ContinueKey,
+        StartHoldKey, ContinueKey, SkipHintKey,
     ];
 
     public SyncOverlayModel Build(SyncClientState state)
     {
-        if (state.Status != SyncConnectionStatus.Joined || state.CurrentPosition is not { } position || state.OwnGroup is not { } group)
+        if (state.Status != SyncConnectionStatus.Joined)
             return SyncOverlayModel.Hidden;
 
-        var ordered = MemberPresentation
-            .Order(group.Members, m => m.MemberId, m => m.DisplayName, state.MemberId)
-            .ToList();
-        var rows = ordered
-            .Take(MaxRows)
-            .Select(m => new OverlayRow(
-                m.MemberId,
-                MemberPresentation.Name(m.DisplayName),
-                StateOf(m),
-                string.Equals(m.MemberId, state.MemberId, StringComparison.Ordinal)))
-            .ToList();
-        var hidden = ordered.Count - rows.Count;
+        if (state.SkipPromptOpen && state.Settings?.CutsceneSkip == CutsceneSkipMode.Synced)
+            return state.SkipGroup is { } skip ? BuildSkip(state, skip) : SyncOverlayModel.Hidden;
+
+        if (state.CurrentPosition is not { } position || state.OwnGroup is not { } group)
+            return SyncOverlayModel.Hidden;
+
+        var (rows, more) = Rows(group, state.MemberId);
 
         var others = MemberPresentation.Order(group.Others, o => o.MemberId, o => o.DisplayName, null).ToList();
         var behind = Names(others.Where(o => o.LineIndex is not { } line || line < position.LineIndex));
@@ -109,17 +107,55 @@ public sealed class SyncOverlayView : ISyncOverlayView
 
         return new SyncOverlayModel(
             true,
-            position.Kind == LineKind.Skip ? OverlayKind.SkipPrompt : OverlayKind.Talk,
+            OverlayKind.Talk,
             rows,
-            hidden > 0 ? MemberPresentation.More(hidden) : null,
-            UiText.Key(ReadyCountKey, UiText.Number(group.ReadyCount), UiText.Number(group.Total)),
+            more,
+            ReadyCount(group),
             behind,
             ahead,
             elsewhere,
             othersLines,
             StartHoldText(group),
-            state.Holding && (group.HoldUntil is not null || group.Members.Any(m => !m.Ready)));
+            state.Holding && (group.HoldUntil is not null || group.Members.Any(m => !m.Ready)),
+            state.SkipGroup is { } vote ? UiText.Key(SkipHintKey, UiText.Number(vote.ReadyCount), UiText.Number(vote.Total)) : null);
     }
+
+    private static SyncOverlayModel BuildSkip(SyncClientState state, GroupSummary skip)
+    {
+        var (rows, more) = Rows(skip, state.MemberId);
+        return new SyncOverlayModel(
+            true,
+            OverlayKind.SkipPrompt,
+            rows,
+            more,
+            ReadyCount(skip),
+            [],
+            [],
+            [],
+            [],
+            null,
+            state.SkipHold is not null && skip.Members.Any(m => !m.Ready));
+    }
+
+    private static (List<OverlayRow> Rows, UiText? More) Rows(GroupSummary group, string? ownId)
+    {
+        var ordered = MemberPresentation
+            .Order(group.Members, m => m.MemberId, m => m.DisplayName, ownId)
+            .ToList();
+        var rows = ordered
+            .Take(MaxRows)
+            .Select(m => new OverlayRow(
+                m.MemberId,
+                MemberPresentation.Name(m.DisplayName),
+                StateOf(m),
+                string.Equals(m.MemberId, ownId, StringComparison.Ordinal)))
+            .ToList();
+        var hidden = ordered.Count - rows.Count;
+        return (rows, hidden > 0 ? MemberPresentation.More(hidden) : null);
+    }
+
+    private static UiText ReadyCount(GroupSummary group) =>
+        UiText.Key(ReadyCountKey, UiText.Number(group.ReadyCount), UiText.Number(group.Total));
 
     private UiText? StartHoldText(GroupSummary group)
     {

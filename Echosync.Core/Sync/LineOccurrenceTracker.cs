@@ -1,6 +1,6 @@
 namespace Echosync.Core.Sync;
 
-// Counts separate runs of a row key per dialogue. Consecutive boxes of one row share a run, because the
+// Counts separate runs of a row key since the dialogue start or the last choice. Consecutive boxes of one row share a run, because the
 // box count of a row differs per language; a line without a key leaves the current run open.
 internal sealed class LineOccurrenceTracker
 {

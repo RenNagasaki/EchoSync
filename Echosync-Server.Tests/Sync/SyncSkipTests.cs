@@ -1,4 +1,5 @@
 using Echosync.Data.Protocol;
+using Echosync.Server.Sync;
 
 namespace Echosync.Server.Tests.Sync;
 
@@ -13,12 +14,38 @@ public class SyncSkipTests
             Assert.True(h.Join(alias).Succeeded);
     }
 
+    private void WatchWithoutLine(string alias)
+    {
+        h.Location(alias, 0);
+        h.Enter(alias);
+        h.Cutscene(alias);
+    }
+
+    private string LastSkipState(string alias) =>
+        h.Describe(new OutboundMessage(h.Id(alias), h.Client(alias).Received.OfType<GroupStateMessage>().Last(g => g.Kind == LineKind.Skip)));
+
     [Fact]
-    public void SyncedSkip_WaitsForAll_AndIgnoresNpcKeyAndLineIndex()
+    public void LineGroup_IgnoresAnOpenSkipPrompt()
     {
         JoinSynced("a", "b");
-        h.PlaceInDialogue("a", 5, npc: "npc:1", kind: LineKind.Skip);
-        h.PlaceInDialogue("b", 7, npc: "npc:2", kind: LineKind.Skip);
+        h.PlaceInDialogue("a", 5);
+        h.PlaceInDialogue("b", 5);
+        h.SkipPrompt("a");
+        h.Ready("a", 5);
+
+        var outputs = h.Ready("b", 5);
+
+        Assert.Equal(["a release 5 Line", "b release 5 Line"], h.Releases(outputs));
+    }
+
+    [Fact]
+    public void SkipMembersOnDifferentLines_AreReleasedTogether_EachWithItsOwnLineIndex()
+    {
+        JoinSynced("a", "b");
+        h.PlaceInDialogue("a", 5, npc: "npc:1");
+        h.PlaceInDialogue("b", 7, npc: "npc:2");
+        h.SkipPrompt("a");
+        h.SkipPrompt("b");
 
         var first = h.Ready("a", 5, LineKind.Skip);
         var second = h.Ready("b", 7, LineKind.Skip);
@@ -28,241 +55,357 @@ public class SyncSkipTests
             "a groupState 5 Skip [a:RC b:-C] nearby=0 hold=none",
             "b groupState 7 Skip [a:RC b:-C] nearby=0 hold=none",
         ], h.Describe(first));
-        Assert.Equal(["a release 5 Skip", "b release 7 Skip"], h.Describe(second));
+        Assert.Equal(["a release 5 Skip", "b release 7 Skip"], h.Releases(second));
     }
 
     [Fact]
-    public void SyncedSkip_AcceptsContinueWithoutWaiting()
+    public void CutsceneWatcherWithoutALine_WaitsAndGetsTheSkipState_UntilItSkipsToo()
     {
         JoinSynced("a", "b");
-        h.PlaceInDialogue("a", 5, kind: LineKind.Skip);
-        h.PlaceInDialogue("b", 7, kind: LineKind.Skip);
-        h.Ready("a", 5, LineKind.Skip);
-
-        var outputs = h.Continue("a", 5, LineKind.Skip);
-
-        Assert.Equal(["a release 5 Skip", "b groupState 7 Skip [b:-C] nearby=0 hold=none"], h.Describe(outputs));
-    }
-
-    [Fact]
-    public void SkipGroup_ExcludesMembersOnATalkLine_AndOtherEvents()
-    {
-        JoinSynced("a", "b", "c");
-        h.PlaceInDialogue("a", 5, kind: LineKind.Skip);
-        h.PlaceInDialogue("b", 5, kind: LineKind.Line);
-        h.PlaceInDialogue("c", 5, eventKey: "event:2", kind: LineKind.Skip);
-
-        var outputs = h.Ready("a", 5, LineKind.Skip);
-
-        Assert.Equal(["a groupState 5 Skip [a:RC b:-C] nearby=0 hold=none"], h.Describe(outputs));
-    }
-
-    [Fact]
-    public void SyncedSkip_ParticipantOnATalkLine_BlocksTheRelease_UntilItReadiesOnTheSkip()
-    {
-        JoinSynced("a", "b");
-        h.PlaceInDialogue("a", 5, kind: LineKind.Skip);
-        h.PlaceInDialogue("b", 4);
+        h.PlaceInDialogue("a", 5);
+        h.SkipPrompt("a");
+        WatchWithoutLine("b");
 
         var aReady = h.Ready("a", 5, LineKind.Skip);
-        var bReachesSkip = h.Line("b", 5, LineKind.Skip);
-        var bReady = h.Ready("b", 5, LineKind.Skip);
+        h.SkipPrompt("b");
+        var bReady = h.Ready("b", -1, LineKind.Skip);
 
-        Assert.Equal(["a groupState 5 Skip [a:RC b:-C] nearby=0 hold=none"], h.Describe(aReady));
         Assert.Equal(
         [
             "a groupState 5 Skip [a:RC b:-C] nearby=0 hold=none",
-            "b groupState 5 Skip [a:RC b:-C] nearby=0 hold=none",
-        ], h.Describe(bReachesSkip));
-        Assert.Equal(["a release 5 Skip", "b release 5 Skip"], h.Describe(bReady));
+            "b groupState -1 Skip [a:RC b:-C] nearby=0 hold=none",
+        ], h.Describe(aReady));
+        Assert.Equal(["a release 5 Skip", "b release -1 Skip"], h.Releases(bReady));
     }
 
     [Fact]
-    public void SyncedSkip_WaitingParticipants_GetOnlyTheirOwnLineGroupState()
+    public void SkipMemberWithoutALine_IsReleasedWithLineIndexMinusOne()
+    {
+        JoinSynced("a");
+        WatchWithoutLine("a");
+        h.SkipPrompt("a");
+
+        var outputs = h.Ready("a", -1, LineKind.Skip);
+
+        var release = Assert.Single(outputs, o => o.Message is ReleaseMessage);
+        Assert.Equal("""{"type":"release","lineIndex":-1,"kind":"skip"}""", new ProtocolCodec().Encode(release.Message));
+    }
+
+    [Fact]
+    public void MemberInAnOrdinaryNpcTalkOfTheSameArea_DoesNotWait()
+    {
+        JoinSynced("a", "b");
+        h.PlaceInDialogue("a", 5);
+        h.PlaceInDialogue("b", 5);
+        h.SkipPrompt("a");
+
+        var outputs = h.Ready("a", 5, LineKind.Skip);
+
+        Assert.Equal(["a release 5 Skip"], h.Releases(outputs));
+    }
+
+    [Fact]
+    public void CutsceneWatcherInAnotherEventOrArea_DoesNotWait()
     {
         JoinSynced("a", "b", "c");
-        h.PlaceInDialogue("a", 5, kind: LineKind.Skip);
-        h.PlaceInDialogue("c", 4);
+        h.PlaceInDialogue("a", 5);
+        h.PlaceInDialogue("b", 5, eventKey: "event:2");
+        h.Cutscene("b");
+        h.PlaceInDialogue("c", 5, territory: 200);
+        h.Cutscene("c");
+        h.SkipPrompt("a");
 
-        h.Location("b", 0);
-        h.Enter("b");
-        var bLine = h.Line("b", 4);
+        var outputs = h.Ready("a", 5, LineKind.Skip);
 
-        Assert.Equal(
-        [
-            "a groupState 5 Skip [a:-C b:-C c:-C] nearby=0 hold=none",
-            "b groupState 4 Line [b:-C c:-C] nearby=0 hold=none",
-            "c groupState 4 Line [b:-C c:-C] nearby=0 hold=none",
-        ], h.Describe(bLine));
+        Assert.Equal(["a release 5 Skip"], h.Releases(outputs));
     }
 
     [Fact]
-    public void SyncedSkip_ParticipantReadyOnItsOwnTalkLine_DoesNotCompleteTheSkip()
+    public void ReleasedSkipMember_WithItsPromptStillOpen_DoesNotBlockTheOthers()
     {
-        JoinSynced("a", "b", "c");
-        h.PlaceInDialogue("a", 5, kind: LineKind.Skip);
-        h.PlaceInDialogue("b", 4);
-        h.PlaceInDialogue("c", 4);
-
-        var bReady = h.Ready("b", 4);
-        var aReady = h.Ready("a", 5, LineKind.Skip);
-
-        Assert.Equal(
-        [
-            "b groupState 4 Line [b:RC c:-C] nearby=0 hold=none",
-            "c groupState 4 Line [b:RC c:-C] nearby=0 hold=none",
-        ], h.Describe(bReady));
-        Assert.Equal(["a groupState 5 Skip [a:RC b:-C c:-C] nearby=0 hold=none"], h.Describe(aReady));
-    }
-
-    [Fact]
-    public void SyncedSkip_ContinueFromASkipMember_ReleasesOnlyTheReadySkipMembers()
-    {
-        JoinSynced("a", "b", "c", "d");
-        h.PlaceInDialogue("a", 5, kind: LineKind.Skip);
-        h.PlaceInDialogue("c", 5, kind: LineKind.Skip);
-        h.PlaceInDialogue("d", 6, kind: LineKind.Skip);
-        h.PlaceInDialogue("b", 4);
-        h.Ready("b", 4);
+        JoinSynced("a", "b");
+        h.PlaceInDialogue("a", 5);
+        h.PlaceInDialogue("b", 5);
+        h.SkipPrompt("a");
+        h.SkipPrompt("b");
         h.Ready("a", 5, LineKind.Skip);
-        h.Ready("c", 5, LineKind.Skip);
+
+        var continued = h.Continue("a", 5, LineKind.Skip);
+        var bReady = h.Ready("b", 5, LineKind.Skip);
+
+        Assert.Equal(["a release 5 Skip"], h.Releases(continued));
+        Assert.Equal(["b release 5 Skip"], h.Releases(bReady));
+    }
+
+    [Fact]
+    public void ReleasedSkipMember_ReadyAgain_GetsTheReleaseAgain_WithoutAnyStateChange()
+    {
+        JoinSynced("a");
+        h.PlaceInDialogue("a", 5);
+        h.SkipPrompt("a");
+        h.Ready("a", 5, LineKind.Skip);
+
+        var again = h.Ready("a", 5, LineKind.Skip);
+
+        Assert.Equal(["a release 5 Skip"], h.Describe(again));
+    }
+
+    [Fact]
+    public void ReleasedSkipMember_DoesNotWait_UntilItReportsItsNextLine()
+    {
+        JoinSynced("a", "b", "c");
+        h.PlaceInDialogue("a", 5);
+        h.Cutscene("a");
+        h.PlaceInDialogue("b", 5);
+        h.Cutscene("b");
+        h.SkipPrompt("a");
+        h.Ready("a", 5, LineKind.Skip);
+        h.Continue("a", 5, LineKind.Skip);
+        h.SkipPrompt("a", open: false);
+
+        h.SkipPrompt("b");
+        var bReady = h.Ready("b", 5, LineKind.Skip);
+        h.Line("a", 6);
+        h.PlaceInDialogue("c", 6);
+        h.SkipPrompt("c");
+        var cReady = h.Ready("c", 6, LineKind.Skip);
+
+        Assert.Equal(["b release 5 Skip"], h.Releases(bReady));
+        Assert.Empty(h.Releases(cReady));
+        Assert.Equal("c groupState 6 Skip [c:RC a:-C] nearby=0 hold=none", LastSkipState("c"));
+    }
+
+    [Fact]
+    public void ClosingThePrompt_ClearsSkipReady_AndKeepsTheLineReady()
+    {
+        JoinSynced("a", "b");
+        h.PlaceInDialogue("a", 5);
+        h.PlaceInDialogue("b", 5);
+        h.Cutscene("b");
+        h.SkipPrompt("a");
+        h.Ready("a", 5, LineKind.Skip);
+        h.Ready("a", 5);
+
+        h.SkipPrompt("a", open: false);
+        h.SkipPrompt("a");
+        var bReady = h.Ready("b", 5);
+
+        Assert.Equal("a groupState 5 Skip [a:-C b:-C] nearby=0 hold=none", LastSkipState("a"));
+        Assert.Equal(["a release 5 Line", "b release 5 Line"], h.Releases(bReady));
+    }
+
+    [Fact]
+    public void ContinueByASkipMember_WhileAnotherOnlyWaits_SendsBothAFinalEmptySkipState()
+    {
+        JoinSynced("a", "b");
+        h.PlaceInDialogue("a", 5);
+        h.SkipPrompt("a");
+        WatchWithoutLine("b");
+        h.Ready("a", 5, LineKind.Skip);
 
         var outputs = h.Continue("a", 5, LineKind.Skip);
 
         Assert.Equal(
         [
             "a release 5 Skip",
-            "c release 5 Skip",
-            "d groupState 6 Skip [d:-C b:-C] nearby=0 hold=none",
+            "a groupState 5 Skip [] nearby=0 hold=none",
+            "b groupState -1 Skip [] nearby=0 hold=none",
         ], h.Describe(outputs));
     }
 
     [Fact]
-    public void SyncedSkip_ContinueOnATalkLine_ReleasesNoSkipMember()
+    public void ContinueByASkipMember_ReleasesOnlyTheReadySkipMembers()
     {
         JoinSynced("a", "b", "c");
-        h.PlaceInDialogue("a", 5, kind: LineKind.Skip);
-        h.PlaceInDialogue("b", 4);
-        h.PlaceInDialogue("c", 4);
-        h.Ready("a", 5, LineKind.Skip);
-        h.Ready("b", 4);
-
-        var outputs = h.Continue("b", 4);
-
-        Assert.Equal(["b release 4 Line", "c groupState 4 Line [c:-C] nearby=0 hold=none"], h.Describe(outputs));
-    }
-
-    [Fact]
-    public void SyncedSkip_MemberAlreadyReleasedFromTheSkip_DoesNotBlockABehindMember()
-    {
-        JoinSynced("a", "b");
-        h.PlaceInDialogue("a", 3, kind: LineKind.Skip);
-        h.PlaceInDialogue("b", 2);
-        h.Ready("a", 3, LineKind.Skip);
-        h.Continue("a", 3, LineKind.Skip);
-        h.Line("a", 4);
-        h.Line("b", 5, LineKind.Skip);
-
-        var outputs = h.Ready("b", 5, LineKind.Skip);
-
-        Assert.Equal(["b release 5 Skip", "a groupState 4 Line [a:-C] nearby=0 hold=none"], h.Describe(outputs));
-    }
-
-    [Fact]
-    public void SyncedSkip_SkipReleaseIsForgotten_OnANewDialogueEnter()
-    {
-        JoinSynced("a", "b");
-        h.PlaceInDialogue("a", 3, kind: LineKind.Skip);
-        h.Ready("a", 3, LineKind.Skip);
-        h.Enter("a", npc: "npc:2");
-        h.Line("a", 0);
-        h.PlaceInDialogue("b", 5, kind: LineKind.Skip);
-
-        var outputs = h.Ready("b", 5, LineKind.Skip);
-
-        Assert.Equal(["b groupState 5 Skip [b:RC a:-C] nearby=0 hold=none"], h.Describe(outputs));
-    }
-
-    [Fact]
-    public void SyncedSkip_MemberReleasedBetweenTalkBoxes_StillBlocks()
-    {
-        JoinSynced("a", "b");
-        h.PlaceInDialogue("a", 5, kind: LineKind.Skip);
-        h.PlaceInDialogue("b", 4);
-
-        var bReady = h.Ready("b", 4);
-        var aReady = h.Ready("a", 5, LineKind.Skip);
-
-        Assert.Equal(["b release 4 Line"], h.Describe(bReady));
-        Assert.Equal(["a groupState 5 Skip [a:RC b:-C] nearby=0 hold=none"], h.Describe(aReady));
-    }
-
-    [Fact]
-    public void SyncedSkip_MemberOnAHigherLineIndex_DoesNotBlock()
-    {
-        JoinSynced("a", "b");
-        h.PlaceInDialogue("a", 5, kind: LineKind.Skip);
-        h.PlaceInDialogue("b", 6);
-
-        var outputs = h.Ready("a", 5, LineKind.Skip);
-
-        Assert.Equal(["a release 5 Skip", "b groupState 6 Line [b:-C] nearby=0 hold=none"], h.Describe(outputs));
-    }
-
-    [Fact]
-    public void SyncedSkip_MemberInTheDialogueWithoutALine_DoesNotBlock()
-    {
-        JoinSynced("a", "b");
-        h.PlaceInDialogue("a", 5, kind: LineKind.Skip);
-        h.Location("b", 0);
-        h.Enter("b");
-
-        var outputs = h.Ready("a", 5, LineKind.Skip);
-
-        Assert.Equal(["a release 5 Skip"], h.Describe(outputs));
-    }
-
-    [Fact]
-    public void SyncedSkip_WaitingParticipantExiting_ReleasesTheReadySkipGroup()
-    {
-        JoinSynced("a", "b");
-        h.PlaceInDialogue("a", 5, kind: LineKind.Skip);
-        h.PlaceInDialogue("b", 4);
-        h.Ready("a", 5, LineKind.Skip);
-
-        var outputs = h.Send("b", new DialogueExitMessage());
-
-        Assert.Equal(["a release 5 Skip"], h.Describe(outputs));
-    }
-
-    [Fact]
-    public void FreeSkip_IgnoresParticipantsOnTalkLinesOfTheSameEvent()
-    {
-        h.JoinAll("a", "b");
         h.PlaceInDialogue("a", 5);
-        h.PlaceInDialogue("b", 4);
+        h.PlaceInDialogue("b", 5);
+        h.PlaceInDialogue("c", 5);
+        h.SkipPrompt("a");
+        h.SkipPrompt("b");
+        h.SkipPrompt("c");
+        h.Ready("a", 5, LineKind.Skip);
+        h.Ready("b", 5, LineKind.Skip);
 
-        var outputs = h.Ready("a", 5, LineKind.Skip);
+        var outputs = h.Continue("a", 5, LineKind.Skip);
 
-        Assert.Equal(["a release 5 Skip"], h.Describe(outputs));
+        Assert.Equal(["a release 5 Skip", "b release 5 Skip"], h.Releases(outputs));
     }
 
     [Fact]
-    public void FreeSkip_ReleasesTheSenderAtOnce_AndLeavesOthersUntouched()
+    public void WaitingMemberEndingItsCutscene_ReleasesTheReadySkipGroup()
     {
-        h.JoinAll("a", "b");
-        h.PlaceInDialogue("a", 3);
-        h.PlaceInDialogue("b", 3);
+        JoinSynced("a", "b");
+        h.PlaceInDialogue("a", 5);
+        h.SkipPrompt("a");
+        WatchWithoutLine("b");
+        h.Ready("a", 5, LineKind.Skip);
 
-        var outputs = h.Ready("a", 3, LineKind.Skip);
-        var lineReady = h.Ready("b", 3);
+        var outputs = h.Cutscene("b", active: false);
 
-        Assert.Equal(["a release 3 Skip"], h.Describe(outputs));
+        Assert.Equal(["a release 5 Skip"], h.Releases(outputs));
+        Assert.Contains("b groupState -1 Skip [] nearby=0 hold=none", h.Describe(outputs));
+    }
+
+    [Fact]
+    public void ResumedWaitingMember_GetsTheSkipState()
+    {
+        JoinSynced("a", "b");
+        h.PlaceInDialogue("a", 5);
+        h.SkipPrompt("a");
+        WatchWithoutLine("b");
+        h.Ready("a", 5, LineKind.Skip);
+        h.Engine.Disconnect(h.Client("b"));
+
+        var resume = h.Join("b", resumeToken: h.Token("b"));
+
+        Assert.Contains("b groupState -1 Skip [a:RC b:-C] nearby=0 hold=none", h.Describe(resume.Outputs));
+    }
+
+    [Fact]
+    public void ResumeWithThePromptOpen_SendsLineAndSkipState()
+    {
+        JoinSynced("a", "b");
+        h.PlaceInDialogue("a", 5);
+        h.PlaceInDialogue("b", 5);
+        h.SkipPrompt("a");
+
+        var resume = h.Join("a", resumeToken: h.Token("a"));
+
         Assert.Equal(
         [
-            "a groupState 3 Line [a:-C b:RC] nearby=0 hold=none",
-            "b groupState 3 Line [a:-C b:RC] nearby=0 hold=none",
-        ], h.Describe(lineReady));
+            "a groupState 5 Line [a:-C b:-C] nearby=0 hold=none",
+            "a groupState 5 Skip [a:-C] nearby=0 hold=none",
+        ], h.Describe(resume.Outputs.Where(o => o.Message is GroupStateMessage)));
+    }
+
+    [Fact]
+    public void ResumeOfASkipReleasedMember_WithThePromptOpen_ResendsOnlyTheSkipRelease()
+    {
+        JoinSynced("a");
+        h.PlaceInDialogue("a", 5);
+        h.SkipPrompt("a");
+        h.Ready("a", 5, LineKind.Skip);
+
+        var resume = h.Join("a", resumeToken: h.Token("a"));
+
+        Assert.Equal(["a release 5 Skip"], h.Releases(resume.Outputs));
+    }
+
+    [Theory]
+    [InlineData("exit")]
+    [InlineData("enter")]
+    [InlineData("leave")]
+    [InlineData("disconnect")]
+    public void PromptIsCleared_ByExitEnterLeaveAndDisconnect(string action)
+    {
+        JoinSynced("a", "b");
+        h.PlaceInDialogue("a", 5);
+        h.PlaceInDialogue("b", 5);
+        h.SkipPrompt("a");
+        h.SkipPrompt("b");
+        h.Ready("a", 5, LineKind.Skip);
+
+        switch (action)
+        {
+            case "exit": h.Send("a", new DialogueExitMessage()); break;
+            case "enter": h.Enter("a", npc: "npc:2"); break;
+            case "leave": h.Send("a", new LeaveMessage()); break;
+            default: h.Engine.Disconnect(h.Client("a")); break;
+        }
+        var bReady = h.Ready("b", 5, LineKind.Skip);
+
+        Assert.Equal(["b release 5 Skip"], h.Releases(bReady));
+    }
+
+    [Fact]
+    public void NewLine_KeepsThePromptAndTheSkipVote()
+    {
+        JoinSynced("a", "b");
+        h.PlaceInDialogue("a", 5);
+        h.PlaceInDialogue("b", 5);
+        h.SkipPrompt("a");
+        h.SkipPrompt("b");
+        var aReady = h.Ready("a", 5, LineKind.Skip);
+
+        h.Line("a", 6);
+        var bReady = h.Ready("b", 5, LineKind.Skip);
+
+        Assert.Empty(h.Releases(aReady));
+        Assert.Equal(["a release 6 Skip", "b release 5 Skip"], h.Releases(bReady));
+    }
+
+    [Fact]
+    public void CutsceneMessage_KeepsPositionReadyAndThePrompt()
+    {
+        JoinSynced("a", "b");
+        h.PlaceInDialogue("a", 5);
+        h.PlaceInDialogue("b", 5);
+        h.SkipPrompt("a");
+        h.Ready("a", 5);
+
+        h.Cutscene("a");
+        var bReady = h.Ready("b", 5);
+        var aSkip = h.Ready("a", 5, LineKind.Skip);
+
+        Assert.Equal(["a release 5 Line", "b release 5 Line"], h.Releases(bReady));
+        Assert.Equal(["a release 5 Skip"], h.Releases(aSkip));
+    }
+
+    [Fact]
+    public void SkipReady_WithoutAnOpenPrompt_IsNotReady_AndCountsOnAnyLineIndex()
+    {
+        JoinSynced("a");
+        h.PlaceInDialogue("a", 5);
+
+        var withoutPrompt = h.Ready("a", 5, LineKind.Skip);
+        h.SkipPrompt("a");
+        var olderLine = h.Ready("a", 4, LineKind.Skip);
+
+        Assert.Equal(["a error NotReady Skip"], h.Describe(withoutPrompt));
+        Assert.Equal(["a release 5 Skip"], h.Releases(olderLine));
+    }
+
+    [Fact]
+    public void SkipPromptAndCutscene_OutsideADialogue_AreIgnored()
+    {
+        JoinSynced("a");
+        h.Location("a", 0);
+
+        var prompt = h.SkipPrompt("a");
+        var cutscene = h.Cutscene("a");
+        var ready = h.Ready("a", -1, LineKind.Skip);
+
+        Assert.Empty(prompt);
+        Assert.Empty(cutscene);
+        Assert.Equal(["a error NotReady Skip"], h.Describe(ready));
+    }
+
+    [Fact]
+    public void LineContinue_NotReady_CarriesTheKind()
+    {
+        JoinSynced("a");
+        h.PlaceInDialogue("a", 5, kind: LineKind.Choice);
+
+        var outputs = h.Continue("a", 5, LineKind.Choice);
+
+        Assert.Equal(["a error NotReady Choice"], h.Describe(outputs));
+    }
+
+    [Fact]
+    public void FreeChannel_IgnoresThePrompt_AndASkipReadyLeavesTheLineUntouched()
+    {
+        Assert.True(h.Join("a", skip: CutsceneSkipMode.Free).Succeeded);
+        Assert.True(h.Join("b").Succeeded);
+        h.PlaceInDialogue("a", 5);
+        h.PlaceInDialogue("b", 5);
+
+        var prompt = h.SkipPrompt("a");
+        var skipReady = h.Ready("a", 5, LineKind.Skip);
+        var bReady = h.Ready("b", 5);
+
+        Assert.Empty(prompt);
+        Assert.Equal(["a release 5 Skip"], h.Describe(skipReady));
+        Assert.Empty(h.Releases(bReady));
     }
 
     [Fact]

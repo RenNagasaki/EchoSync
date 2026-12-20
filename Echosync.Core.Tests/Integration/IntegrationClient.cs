@@ -57,7 +57,9 @@ internal sealed class IntegrationClient : IDisposable
     public int Choice(IReadOnlyList<string> options, IReadOnlyList<LineCandidate>? candidates = null) =>
         Client.ShowLine(new LineInput(LineKind.Choice, options, candidates ?? []));
 
-    public int Skip() => Client.ShowLine(new LineInput(LineKind.Skip, [], []));
+    public void OpenSkipPrompt() => Client.OpenSkipPrompt();
+
+    public AdvanceDecision RequestSkip() => Client.RequestSkip();
 
     public int CountGroupStates(LinePosition position) =>
         Received.OfType<GroupStateMessage>().Count(m => m.LineIndex == position.LineIndex && m.Kind == position.Kind);

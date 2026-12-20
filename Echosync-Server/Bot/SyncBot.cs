@@ -97,7 +97,7 @@ public sealed class SyncBot : ISyncClient, IDisposable
                 case LocationMessage location:
                     Schedule(Beside(location));
                     break;
-                case DialogueEnterMessage or LineMessage or ReadyMessage:
+                case DialogueEnterMessage or LineMessage or ReadyMessage or SkipPromptMessage or CutsceneMessage:
                     Schedule(e.Message);
                     break;
                 case DialogueExitMessage:

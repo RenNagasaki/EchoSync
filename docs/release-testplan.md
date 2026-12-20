@@ -14,7 +14,7 @@ character, account or Discord names into them; say "test server", "client A", "c
   release time (checklist step 3: clean tree at the tagged commit, `git submodule status --recursive` without `+` or `-` (Echotools, Echotools/KamiToolKit, echodata), delete
   `Echosync/bin` and `Echosync/obj`, `dotnet build Echosync.sln -c Release -p:Platform=x64`, zip at
   `Echosync/bin/x64/Release/Echosync/latest.zip`, `node tools/release/check-plugin-zip.js`).
-  - Dalamud track and API level of client A and client B (installer > settings): `open`
+  - Dalamud track and API level of client A and client B (installer > settings): not checkable: not run, skipped by developer decision 2026-12-20 (risk accepted)
 - **Test server.** Run `Echosync-Server` from this tree on a host both clients reach. Use `dotnet run --project
   Echosync-Server`, or the image built from `Echosync-Server/Dockerfile` on the Docker host with `./logs` writable for
   UID 1654. Do not use the public server for pre-release cases except P1. Clients connect with `ws://<test server>:2053`
@@ -31,7 +31,7 @@ character, account or Discord names into them; say "test server", "client A", "c
     `quit`.
   - `/es` opens the main window, `/es log` the log window, `/es continue` continues without waiting.
 - **When to use the bot.** The bot joins one channel as member "Bot", follows the first member that enters a
-  dialogue, and repeats its location, lines and ready messages (lines, choices and skips) after `delayMs`. It never
+  dialogue, and repeats its location, lines, ready messages (lines, choices and skips), skip prompt and cutscene state after `delayMs`. It never
   answers No, never leaves on its own and has no own game language or name. Start it once per channel and leave it
   running; only the cases below change it.
 
@@ -59,8 +59,8 @@ character, account or Discord names into them; say "test server", "client A", "c
 | W4 | Type new values, press Revert. | Inputs show the stored values again; nothing is applied. | pass |
 | W5 | Connect with a wrong password to an existing channel. | Clear error text in the game language; no crash; channel members unaffected. | pass |
 | W6 | Server address of a host where nothing listens. Connect, then start a dialogue. | Error/reconnecting status; dialogue advances normally (fail-open). | pass |
-| W7 | Switch the game language (or use client B with another language) and trigger W5 and W6. Use the longest error text. | Errors in the game language; long error texts wrap inside the window and are not clipped. | `open` |
-| W8 | Get 24+ members into the channel. The server runs one bot at a time, so more members need extra clients. | Member list shows all members, scrolls, no overlap or crash. If 24 members cannot be reached: `not checkable` with the count reached. | `open` |
+| W7 | Switch the game language (or use client B with another language) and trigger W5 and W6. Use the longest error text. | Errors in the game language; long error texts wrap inside the window and are not clipped. | not checkable: not run, skipped by developer decision 2026-12-20 (risk accepted) |
+| W8 | Get 24+ members into the channel. The server runs one bot at a time, so more members need extra clients. | Member list shows all members, scrolls, no overlap or crash. If 24 members cannot be reached: `not checkable` with the count reached. | not checkable: not run, skipped by developer decision 2026-12-20 (risk accepted) |
 | W9 | Point the server address at a server that answers HTTP but is not an Echosync v2 server (the 0.10.0.1 container), press Connect, wait a minute. | Main window shows "The server refused the connection. Check the server address." (or the game-language text); no crash; reconnect attempts slow down (1, 2, 5, 10, 30 s), no tight loop. | pass |
 | W10 | Two game instances on one machine with different characters (one Dalamud configuration). In each, set a different display name and channel and press Apply; reload the plugin in both; log out one and log in with a third character. | Each instance keeps its own values after Apply and after the reload; the third character starts with the shared values and an empty display name; logging out disconnects. | pass (cutscene skip label wraps inside the window after a fix) |
 
@@ -68,52 +68,56 @@ character, account or Discord names into them; say "test server", "client A", "c
 
 | ID | Steps | Expected | Result |
 |---|---|---|---|
-| T1 | A and B in the same channel, same zone/instance, talk to the same quest NPC. | Each Talk box advances only after both clicked. The overlay shows ready/waiting per member and the ready count. | `open` |
-| T2 | As T1 with a DefaultTalk NPC (a generic NPC with a multi-box text). | Synced per box; the log shows row keys `DefaultTalk/<row>/<column>` with one column per box. | `open` |
-| T3 | As T1 with a CustomTalk NPC (e.g. an aetheryte/attendant style talk). | Synced; log shows a `custom/<NNN>/<name>` row key. | `open` |
-| T4 | Quest lines from a quest with id >= 100 and one with id < 100 (check the ids in the log). | Row keys use sheet dirs `quest/<NNN>/<Quest.Id>` in folders of 100; both resolve. | `open` |
-| T5 | A and B on different client languages, T1 again. | Lines group by lineKey (log shows the same key on both clients); sync works across languages. | `open` |
+| T1 | A and B in the same channel, same zone/instance, talk to the same quest NPC. | Each Talk box advances only after both clicked. The overlay shows ready/waiting per member and the ready count. | pass 2026-12-19 (client A and B, Mac) |
+| T2 | As T1 with a DefaultTalk NPC (a generic NPC with a multi-box text). | Synced per box; the log shows row keys `DefaultTalk/<row>/<column>` with one column per box. | pass 2026-12-20 (client A and B, Mac; an NPC whose SelectString menu loops back: after the occurrence restart at choices the menu and its option texts keep their lineKey per loop and both members stay grouped, also after one looped alone before) |
+| T3 | As T1 with a CustomTalk NPC (e.g. an aetheryte/attendant style talk). | Synced; log shows a `custom/<NNN>/<name>` row key. | not checkable: not run, skipped by developer decision 2026-12-20 (risk accepted) |
+| T4 | Quest lines from a quest with id >= 100 and one with id < 100 (check the ids in the log). | Row keys use sheet dirs `quest/<NNN>/<Quest.Id>` in folders of 100; both resolve. | not checkable: not run, skipped by developer decision 2026-12-20 (risk accepted) |
+| T5 | A and B on different client languages, T1 again. | Lines group by lineKey (log shows the same key on both clients); sync works across languages. | not checkable: not run, skipped by developer decision 2026-12-20 (risk accepted) |
 | T6 | A dialogue that contains the player name or gender-dependent text, A and B with different names/genders. | Same row key on both clients; synced. | pass (2026-12-16, echodata build): Silberne Nessel (ENpcBase 1004331, Ul'dah Steps of Nald; gendered DefaultTalk `DefaultTalk/590600/0`), A and B with different genders: A's lineKey 3216E72EBEB8112B (= that row key, occurrence 0), one group `ready 0/2`, released together. An earlier run on another character (lineKey 3BD7B5831F89AA67, NPC not identified) also formed one group of 2 |
 | T7 | A row spread over several Talk boxes. | The line counter advances once per box (PostRefresh per box); each box resolves to its row by containment; no desync. | pass (2026-12-17, client A and B) |
 | T8 | Advance with mouse click, keyboard confirm and controller confirm. | All three are held until the group is ready, then advance once. | pass (2026-12-17, client A and B) |
 | T9 | Release after a held click. | The synthetic Talk click advances exactly one box; no double advance. | pass (2026-12-17, client A and B) |
 | T10 | Identity: in T1-T3 check the log for the event and NPC. | Event found in EventState1 (else EventState2); its ObjectId is the speaking NPC; handler types quest 0x0001, DefaultTalk 0x0009, CustomTalk 0x000B. Record the real values if not. | pass (2026-12-16, echodata build): event states stay empty; lines come from the targeted NPC's ENpcData. CustomTalk: Lehrmeister (ENpcBase 1017072, 000B0147), Talk lines and the choice got a lineKey. DefaultTalk + quest: Botulf (1001313; DefaultTalk 00090169 = keys `DefaultTalk/590185/<column>`, quests 00010186, 000104B5, 000100EE), two dialogues, all 6 lines got a lineKey, no unresolved refs. Not covered (no lineKey, handed to echodata): Eustace (1001794) speaks from guildleve handler 0x0006 (logged as unresolved); Otopa Pottopa (1001976) has only Warp 00020009 without a DefaultTalk link (0 rows, not reported as unresolved) |
 | T11 | Solo: A alone, no other member nearby. | Dialogue advances normally (passthrough). | pass (2026-12-17) |
-| T12 | Auto-advance: game auto-advance on, then Echokraut auto-advance, each with A and B synced. | Observe only. Record whether the barrier holds. A bypass is not a fail; it goes to the roadmap Backlog and stays in the changelog's known limitations. | game auto-advance: barrier holds (2026-12-17, client A and B); Echokraut auto-advance `open` |
+| T12 | Auto-advance: game auto-advance on, then Echokraut auto-advance, each with A and B synced. | Observe only. Record whether the barrier holds. A bypass is not a fail; it goes to the roadmap Backlog and stays in the changelog's known limitations. | not checkable: not run, skipped by developer decision 2026-12-20 (risk accepted) |
 
 ### Choices
 
 | ID | Steps | Expected | Result |
 |---|---|---|---|
-| C-1 | SelectString choice with A and B; A picks first. | A waits until B picked; then each client applies its own pick (`FireCallbackInt(index)`). | pass (2026-12-17, client A and B) |
-| C-2 | CutSceneSelectString (choice inside a cutscene). | As C-1. | pass (2026-12-17, client A and B) |
-| C-3 | Pick with the controller. | Held and released like a mouse pick (`ListItemClick`). | pass (2026-12-17, client A and B) |
-| C-4 | Choice that opens directly after a Talk line, and one without Talk visible. | Options are known at PostSetup (log). The Talk overlay shows during the choice only while Talk is visible. | pass (2026-12-17, client A and B) |
+| C-1 | SelectString choice with A and B; A picks first, with the mouse and in a second run with the keyboard. | A waits until B picked (the pick is held at the list, the list stays open); then each client applies its own pick (`FireCallbackInt(index)`). | pass 2026-12-19 (client A and B, Mac; mouse and keyboard) |
+| C-2 | CutSceneSelectString (choice inside a cutscene). | As C-1. | not checkable: not run, skipped by developer decision 2026-12-20 (risk accepted) |
+| C-3 | Pick with the controller. | Held and released like a mouse pick (`ListItemClick` at the list). | not checkable: not run, skipped by developer decision 2026-12-20 (risk accepted) |
+| C-4 | Choice that opens directly after a Talk line, and one without Talk visible. | Options are known at PostSetup (log). The Talk overlay shows during the choice only while Talk is visible. | pass 2026-12-19 (client A and B, Mac) |
+| C-5 | Talk visible behind a SelectString choice and behind the skip prompt; click an option with the mouse. | The click picks the option (held as in C-1) and never advances Talk below it. | SelectString choice: pass 2026-12-19 (client A and B, Mac); behind the skip prompt: pass 2026-12-19 (client A and B, Mac) |
 
 ### Cutscene skip
 
 | ID | Steps | Expected | Result |
 |---|---|---|---|
-| K1 | Channel created with synced cutscene skip. A and B in a cutscene, both press skip. | The skip prompt (SelectYesno) shows the skip overlay; Yes is held until both confirmed, then both skip (`FireCallbackInt(0)`). | fail (2026-12-17, client A and B): both prompts open showed 0/2, but the first Yes skipped at once and the other stayed at 0/1. Opening the prompt with Esc also reports a new line index, so the opener counts as ahead and the other is alone in its line group |
-| K2 | K1, one answers No. | The No answer is not held; the other's Yes stays held until continue or until both confirm. | `open` |
-| K3 | Log around K1. | Same eventKey before and after the skip; the prompt was detected during OccupiedInCutSceneEvent/WatchingCutscene. | `open` |
-| K4 | Teleport confirmation and an item discard SelectYesno while connected. | No skip overlay, the dialog is not held. | pass (2026-12-17) |
-| K5 | Open the skip prompt, then load (or reload) the plugin while it is open. | The skip overlay appears. | `open`: the 2026-12-17 run did not exercise the skip path (the skip prompt is a SelectString, not SelectYesno); rerun after the skip fix |
-| K6 | Channel with free skip mode. | Skip is not synced. | pass (2026-12-17, client A and B) |
+| K1 | Channel created with synced cutscene skip. A and B in a cutscene; A opens the skip prompt (Esc on Talk) while B keeps clicking Talk; then both open it and pick Yes. | The skip prompt (SelectString, Yes 0 / No 1) shows the skip overlay; opening it changes no line group (A and B keep advancing Talk in sync, B sees the hint "Waiting for skip"); Yes is held until both picked Yes, then both skip (`FireCallbackInt(0)`). | pass 2026-12-17 (client A and B, Mac; after the T6 skip vote, list-pick hold and cutscene re-entry); rerun 2026-12-20 with the logging instance: pass) |
+| K2 | K1, one answers No. | No is never held and closes the prompt (the member leaves the vote, its line stays in sync); the other Yes stays held until continue or until both picked Yes. | pass 2026-12-17 (client A and B, Mac; after the T6 skip vote, list-pick hold and cutscene re-entry) |
+| K3 | Log around K1. | Same eventKey before and after the skip; the prompt was classified as skip prompt (SelectString during OccupiedInCutSceneEvent/WatchingCutscene). | pass 2026-12-20 (log of the K1 rerun: "Esc on Talk: inCutscene=True, passes for the skip prompt", the Yes pick taken as "skip Yes held" and answered with Yes after both readied; eventKey is event:none before and after, as measured in T10, and the skip caused no re-entry) |
+| K4 | Teleport confirmation, an item discard SelectYesno and a SelectString menu outside cutscenes (for example an NPC shop menu) while connected. | No skip overlay, nothing is held. | pass 2026-12-19 (client A and B, Mac) |
+| K5 | Open the skip prompt, then load (or reload) the plugin while it is open. | The skip overlay appears. | pass 2026-12-18 (client A and B, Mac) |
+| K6 | Channel with free skip mode. | No skip overlay and no hint; Yes skips at once; Talk lines stay synced. | pass 2026-12-19 (client A and B, Mac) |
+| K7 | Synced channel. A and B start the same cutscene; A opens the skip prompt before the first Talk box and picks Yes while B still watches. Then repeat with Talk advances while the vote is open (the other member keeps clicking Talk). | A is held until B also picks Yes (B sees the hint, its overlay shows the waiting count); continue on A releases A alone. The vote survives every Talk advance (ready count stays, no new Yes needed; decision 2026-12-18). | pass 2026-12-18 (client A and B, Mac; first run 2026-12-17 reset the vote on every Talk advance, fixed: the vote lasts while the prompt is open) |
+| K8 | Synced channel. A and B in a Talk dialogue outside a cutscene and in a cutscene that cannot be skipped; A presses Esc on Talk while B is not ready. | Outside the cutscene Esc is held like a click (log "Esc on Talk: inCutscene=False") and A stays on the line until B is ready. Record the log line for the unskippable cutscene: with inCutscene=True Esc still advances there (known gap, second stage needed). | outside a cutscene: pass 2026-12-19 (client A and B, Mac; log "Esc on Talk: inCutscene=False, handled as advance"); unskippable cutscene: not checkable: not run, skipped by developer decision 2026-12-20 (risk accepted) |
+| K9 | Synced channel, cutscene replay (Unending Journey): A and B play two different cutscenes one after the other, then the same one. | At each cutscene start both log "enter (CutsceneStarted)" and start at line 0; in the shared cutscene they are in one line group from the first Talk box. | pass 2026-12-17 (client A and B, Mac; after the T6 skip vote, list-pick hold and cutscene re-entry) |
 
 ### Manual continue
 
 | ID | Steps | Expected | Result |
 |---|---|---|---|
-| M1 | A ready, B not; A presses the overlay "Continue without waiting". | All ready members advance; B stays on its line, catches up alone and rejoins on a shared line. | `open` |
-| M2 | As M1 with `/es continue`. | Same as M1. | `open` |
-| M3 | Click the overlay button while Talk and, in a second run, the skip SelectYesno is open. | The click never advances Talk and never answers SelectYesno itself; only the continue takes effect. | `open` |
+| M1 | A ready, B not; A presses the overlay "Continue without waiting". | All ready members advance; B stays on its line, catches up alone and rejoins on a shared line. | pass 2026-12-20 (client A and B, Mac) |
+| M2 | As M1 with `/es continue`. | Same as M1. | pass 2026-12-20 (client A and B, Mac) |
+| M3 | Click the overlay button while Talk and, in a second run, the skip prompt (SelectString) is open. | The click never advances Talk and never picks an option itself; only the continue takes effect. | skip prompt part: pass 2026-12-18 (client A and B, Mac; only the clicking member skips, no option picked); Talk part: pass 2026-12-19 (client A and B, Mac) |
 
 ### Overlay and click guard
 
 | ID | Steps | Expected | Result |
 |---|---|---|---|
-| O1 | Overlay above Talk and above SelectYesno, with the Echokraut toolbar shown. | Overlay fully visible, not clipped, no overlap that hides buttons. Record the overlap if any. | Talk: pass after fixes (no background, then dark tooltip frame; now the Talk parchment, right-aligned behind Talk's top edge, dark text). Skip prompt: `open` (the 2026-12-17 overlay was the Talk overlay; the skip prompt is a SelectString, not SelectYesno; rerun after the skip fix) |
+| O1 | Overlay above Talk and above the skip prompt (SelectString), with the Echokraut toolbar shown. | Overlay fully visible, not clipped, no overlap that hides buttons. Record the overlap if any. | Talk: pass after fixes (no background, then dark tooltip frame; now the Talk parchment, right-aligned behind Talk's top edge, dark text). Skip prompt: pass 2026-12-17 (window frame, centred above the prompt and tucked behind it). Overlay button: the overlays moved into a KamiToolKit overlay layer after the button only reacted where it overlapped the host addon; whole button clickable in cutscenes and normal talks, position unchanged, no Talk advance (in game 2026-12-17, Mac). |
 | O2 | Ready, waiting and disconnected members (for disconnected, end B's game process during a dialogue: no leave is sent). | Icons show the intended meaning: blue check mark ready (60081), grey question mark waiting (60072), red cross disconnected (61502). Record better ids if not. | pass after fix (icons scaled to the node and sized by the measured glyph share) |
 | O3 | 9+ members in one group (one bot, clients). | At most 8 rows, no crash. If 9 members cannot be reached: `not checkable` with the count reached. | not checkable: 2 members reached (client A and B, no bot) |
 | O4 | Main and log window placed over the Talk box. Click inside them at HUD scale 100 % and the largest scale, including the right and bottom strip. | Talk never advances from these clicks. | pass (2026-12-17) |
@@ -122,7 +126,7 @@ character, account or Discord names into them; say "test server", "client A", "c
 
 | ID | Steps | Expected | Result |
 |---|---|---|---|
-| L1 | `/es log`: switch tabs, change filters during a dialogue. | Only data rows update; filters apply; no flicker or crash. | `open` |
+| L1 | `/es log`: switch tabs, change filters during a dialogue. | Only data rows update; filters apply; no flicker or crash. | not checkable: not run, skipped by developer decision 2026-12-20 (risk accepted) |
 
 ### Unload and reload
 
@@ -132,24 +136,25 @@ character, account or Discord names into them; say "test server", "client A", "c
 | U2 | Disable while Talk is open and the overlay is shown. | No crash; Talk stays usable. | pass (2026-12-17, client A and B) |
 | U3 | Disable while in a sync group with B. | B sees A leave; B's barrier no longer waits for A. | pass (2026-12-17, client A and B) |
 | U4 | Enable again after U1-U3. | Connects (if connect at start is on), windows work. | pass (2026-12-17) |
-| U5 | Overlay detach: (a) close Talk normally, then (b) the skip SelectYesno; (c) change zone (teleport or instance entry) right after a Talk line and while the skip prompt is open; after each, open the next Talk and the next skip prompt; finally disable the plugin. KamiToolKit 15ef2f4 skips `AddonController.OnFinalize` while the addon is not ready, so the overlay may stay bound to a freed addon. | No crash, no KamiToolKit or "not disposed" errors in the Dalamud log; the next Talk and skip prompt show the overlay again; clicks where the old overlay button was do not get swallowed once the addon is gone. | `open` |
+| U5 | Overlay detach: (a) close Talk normally, then (b) the skip prompt (SelectString); (c) change zone (teleport or instance entry) right after a Talk line and while the skip prompt is open; after each, open the next Talk and the next skip prompt; finally disable the plugin. KamiToolKit 15ef2f4 skips `AddonController.OnFinalize` while the addon is not ready, so the overlay may stay bound to a freed addon. | No crash, no KamiToolKit or "not disposed" errors in the Dalamud log; the next Talk and skip prompt show the overlay again; clicks where the old overlay button was do not get swallowed once the addon is gone. | (b) skip prompt closed and reopened: pass 2026-12-18 (client A and B, Mac); (a), (c) after a Talk line and the final disable: pass 2026-12-19 (client A and B, Mac; no Echosync errors in the log); (c) while the skip prompt is open: pass 2026-12-19 (client A and B, Mac) |
 
 A crash in U1, U2 or U5 is fixed by porting Echokraut's close-wait/focus guard (U5: detach on the addon's own close or close-wait instead of `OnFinalize`).
 
 **Rerun on KamiToolKit 15ef2f4.** The native UI results dated 2026-12-17 (W*, O1-O4, L1, M*, U1-U4) ran on
 KamiToolKit ed99707. Commit 11dc699 moved to 15ef2f4 (through Echotools f8047e5); rerun them on 15ef2f4 and add the
-new result next to the old one.
+new result next to the old one. Result: rerun on 15ef2f4 pass 2026-12-20 (client A and B, Mac; main window, log window,
+overlays, the M and U cases run in this pass).
 
 ## 3. Pre-release server and bot cases
 
 | ID | Steps | Expected | Result |
 |---|---|---|---|
-| B1 | `bot <channel> <password> 2000` and talk to an NPC alone. | The bot mirrors you and becomes ready after about 2 s; the barrier releases then. | `open` |
-| B2 | `channels`, then `botoff`, then `channels`. | `channels` prints `connected/members` and the skip mode per channel; after `botoff` the bot is gone from the counts. | `open` |
-| B3 | All members disconnect; wait 2 minutes; `channels`. | The channel is removed after 120 s, not before. | `open` |
-| B4 | Stop the server during a synced dialogue, wait, start it again. | Clients advance normally while it is down (fail-open), reconnect with growing delays, rejoin the channel. | `open` |
-| B5 | Read the server log file after the cases above. | No display names and no passwords in it. | `open` |
-| B6 | `quit`. | Server stops; clients show disconnected and reconnect later. | `open` |
+| B1 | `bot <channel> <password> 2000` and talk to an NPC alone. | The bot mirrors you and becomes ready after about 2 s; the barrier releases then. | not checkable: bot cases dropped by developer decision 2026-12-19 (bot too hard to steer; its barrier role is covered by client B) |
+| B2 | `channels`, then `botoff`, then `channels`. | `channels` prints `connected/members` and the skip mode per channel; after `botoff` the bot is gone from the counts. | not checkable: bot cases dropped by developer decision 2026-12-19 (bot too hard to steer; its barrier role is covered by client B) |
+| B3 | All members disconnect; wait 2 minutes; `channels`. | The channel is removed after 120 s, not before. | pass 2026-12-19 (test server; a probe client joined a fresh channel and closed: listed as 0/1 after 103 s, gone at 139 s) |
+| B4 | Stop the server during a synced dialogue, wait, start it again. | Clients advance normally while it is down (fail-open), reconnect with growing delays, rejoin the channel. | pass 2026-12-20 (client A and B, Mac, test server stopped about 100 s: Talk advanced without waiting (log "advance Proceed: status=WaitingToReconnect"), retries after 1, 2, 5, 9, 31, 25 s with jitter, both rejoined, channel 2/2) |
+| B5 | Read the server log file after the cases above. | No display names and no passwords in it. | pass 2026-12-19 (test server log files 2026-12-17 to 2026-12-19: no display names, no passwords; client IPs and member ids only) |
+| B6 | `quit`. | Server stops; clients show disconnected and reconnect later. | pass 2026-12-19 (test server; container exits 0, client logs ServerShutdown, retries with growing delays, rejoins after the restart, channel 2/2) |
 
 ## 4. Pre-release compatibility and deployment cases
 
@@ -227,22 +232,25 @@ tag to the pluginmaster publication.
 | ISeStringEvaluator resolves name and gender macros | T5, T6 |
 | Row spread over several boxes resolves by containment | T7 |
 | Event wraps the cutscene (same eventKey before and after a skip) | K3 |
-| PreventOriginal suppresses Talk advance, choice pick, SelectYesno Yes | T8, C-1, C-2, K1 |
+| PreventOriginal suppresses Talk advance and CutSceneSelectString picks; suppressing the PopupMenu ListItemClick holds SelectString picks (mouse, keyboard; measured 2026-12-17) | T8, C-1, C-2, K1 |
 | Synthetic Talk click passes PreReceiveEvent | T9 |
 | Controller confirm InputReceived InputId 1 / ListItemClick | T8, C-3 |
 | FireCallbackInt(index) picks, FireCallbackInt(0) answers Yes | C-1, K1 |
-| SelectYesno in cutscene states is the skip prompt (Yes 0 / No 1) | K1-K4 |
+| SelectString in cutscene states is the skip prompt (Yes 0 / No 1; measured 2026-12-17) | K1-K4 |
 | Talk PostRefresh per box | T7 |
 | Choice options filled at PostSetup | C-4 |
 | Non-101 upgrade detection (real socket; through the proxy the v2 server upgrades) | W9, P1 |
-| Overlay placement above Talk and SelectYesno, Echokraut toolbar, clipping | O1 |
+| Overlay placement above Talk and the skip prompt (SelectString), Echokraut toolbar, clipping | O1 |
 | Icon ids in OverlayIcons (60082 did not exist; now 60081/60072/61502) | O2 |
-| Overlay Continue never advances Talk or answers SelectYesno, does call continue | M1, M3 |
+| Overlay Continue never advances Talk or picks a list option, does call continue | M1, M3 |
 | Own-window clicks over Talk at HUD scale 100 % and above | O4 |
 | Skip overlay only on the cutscene skip prompt, also when open at load | K4, K5 |
+| A list click never reaches Talk below the list (measured 2026-12-17: it did) | C-5 |
+| Esc on Talk advances Talk outside a skippable cutscene (measured 2026-12-17); whether an unskippable cutscene sets a cutscene flag is unmeasured | K8 |
+| Controller picks on the skip prompt and on choices arrive at the PopupMenu like keyboard picks (not measured: no controller on 2026-12-17) | C-3, K1 |
 | Choices show the Talk overlay only while Talk is visible | C-4 |
 | Unload with both windows open and a focused input, and while Talk is open | U1, U2 |
-| Overlay detach on Talk/SelectYesno close, zone change and unload (KamiToolKit 15ef2f4 OnFinalize) | U5 |
+| Overlay detach on Talk/skip prompt close, zone change and unload (KamiToolKit 15ef2f4 OnFinalize) | U5 |
 | Inputs: typed without Enter then Connect/Apply; Revert | W3, W4 |
 | Log tab switch and filters | L1 |
 | Error text wrapping; member list with 24+ members | W7, W8 |

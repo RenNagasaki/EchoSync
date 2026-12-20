@@ -15,7 +15,7 @@ public sealed record LocationSnapshot(uint WorldId, uint TerritoryId, uint Insta
 
 public sealed record DialogueInfo(string NpcKey, string EventKey, string Language, LocalCharacterName Character);
 
-// Talk: one text; choice: the option texts; skip: no texts.
+// Talk: one text; choice: the option texts.
 public sealed record LineInput(LineKind Kind, IReadOnlyList<string> Texts, IReadOnlyList<LineCandidate> Candidates);
 
 public sealed record LinePosition(int LineIndex, LineKind Kind);
@@ -55,7 +55,10 @@ public sealed record SyncClientState(
     IReadOnlyList<MemberInfo> Members,
     GroupSummary? OwnGroup,
     bool Holding,
-    LinePosition? CurrentPosition)
+    LinePosition? CurrentPosition,
+    bool SkipPromptOpen = false,
+    LinePosition? SkipHold = null,
+    GroupSummary? SkipGroup = null)
 {
     public static SyncClientState Initial { get; } =
         new(SyncConnectionStatus.Disconnected, null, null, null, null, [], null, false, null);

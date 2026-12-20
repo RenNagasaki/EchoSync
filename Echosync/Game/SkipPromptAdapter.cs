@@ -1,6 +1,3 @@
-using Dalamud.Game.Addon.Lifecycle;
-using Dalamud.Game.Addon.Lifecycle.AddonArgTypes;
-using Dalamud.Plugin.Services;
 using Echosync.Core;
 using Echosync.Core.Sync;
 using Echosync.Data.Protocol;
@@ -8,150 +5,122 @@ using FFXIVClientStructs.FFXIV.Component.GUI;
 
 namespace Echosync.Game;
 
+// The cutscene skip prompt is a SelectString with the options Yes (0) and No (1). Only Yes is held; No, Esc
+// and any other close report the prompt as closed.
 public sealed unsafe class SkipPromptAdapter : ISkipPromptAdapter
 {
-    // SelectYesno button events carry the button in the event param; the callback value 0 answers Yes.
-    public const int YesEventParam = 0;
-    public const int NoEventParam = 1;
-    public const int YesCallbackValue = 0;
+    public const int YesIndex = 0;
 
     private readonly ISyncClient _client;
     private readonly IDialogueSessionTracker _tracker;
-    private readonly IAddonLifecycle _addonLifecycle;
-    private readonly IGameGui _gameGui;
-    private readonly ICondition _condition;
+    private readonly IListAddonTracker _listAddons;
+    private readonly IListPickHook _picks;
     private readonly ICoreLog _log;
-    private readonly PendingAdvance _pending = new();
 
     private nint _openAddress;
     private bool _reported;
-    private LinePosition? _positionAfterReport;
+    private bool _held;
+    private bool _released;
 
     public SkipPromptAdapter(
         ISyncClient client,
         IDialogueSessionTracker tracker,
-        IAddonLifecycle addonLifecycle,
-        IGameGui gameGui,
-        ICondition condition,
+        IListAddonTracker listAddons,
+        IListPickHook picks,
         ICoreLog log)
     {
         _client = client;
         _tracker = tracker;
-        _addonLifecycle = addonLifecycle;
-        _gameGui = gameGui;
-        _condition = condition;
+        _listAddons = listAddons;
+        _picks = picks;
         _log = log;
 
-        _client.AdvanceReleased += _pending.OnReleased;
-        _tracker.DialogueEntered += OnDialogueEntered;
+        _client.AdvanceReleased += OnReleased;
         _tracker.DialogueEnded += OnDialogueEnded;
-        _addonLifecycle.RegisterListener(AddonEvent.PostSetup, DialogueAddons.SelectYesno, OnPostSetup);
-        _addonLifecycle.RegisterListener(AddonEvent.PreReceiveEvent, DialogueAddons.SelectYesno, OnPreReceiveEvent);
-        _addonLifecycle.RegisterListener(AddonEvent.PreFinalize, DialogueAddons.SelectYesno, OnPreFinalize);
+        _picks.Picked += OnPicked;
     }
 
     public void Update()
     {
-        if (_openAddress == 0 || _tracker.Current == null)
+        var visible = _listAddons.VisibleSkipPrompt();
+        if (visible != _openAddress)
         {
-            _pending.Drop();
-            return;
+            Close();
+            _openAddress = visible;
         }
+
+        if (_openAddress == 0 || _tracker.Current == null)
+            return;
 
         if (!_reported)
         {
             _reported = true;
-            _pending.Drop();
-            _client.ShowLine(new LineInput(LineKind.Skip, [], []));
-            _positionAfterReport = _client.State.CurrentPosition;
+            _client.OpenSkipPrompt();
             return;
         }
 
-        if (_pending.TakeRelease(_client.State.CurrentPosition) && IsStillOpen())
-        {
-            _log.Debug(nameof(Update), "released, answering the skip prompt with Yes");
-            ((AtkUnitBase*)_openAddress)->FireCallbackInt(YesCallbackValue);
-        }
+        // A re-entered dialogue ends the client's skip hold without a release; Yes is picked anew.
+        if (_held && _client.State.SkipHold == null)
+            _held = false;
+
+        if (!_released)
+            return;
+
+        _released = false;
+        _log.Info(nameof(Update), "skip released, answering the prompt with Yes");
+        ((AtkUnitBase*)_openAddress)->FireCallbackInt(YesIndex);
     }
 
     public void Dispose()
     {
-        _addonLifecycle.UnregisterListener(AddonEvent.PostSetup, DialogueAddons.SelectYesno, OnPostSetup);
-        _addonLifecycle.UnregisterListener(AddonEvent.PreReceiveEvent, DialogueAddons.SelectYesno, OnPreReceiveEvent);
-        _addonLifecycle.UnregisterListener(AddonEvent.PreFinalize, DialogueAddons.SelectYesno, OnPreFinalize);
-        _tracker.DialogueEntered -= OnDialogueEntered;
+        _picks.Picked -= OnPicked;
         _tracker.DialogueEnded -= OnDialogueEnded;
-        _client.AdvanceReleased -= _pending.OnReleased;
+        _client.AdvanceReleased -= OnReleased;
     }
 
-    public bool IsSkipPrompt(nint addonAddress) => addonAddress != 0 && addonAddress == _openAddress;
-
-    private bool IsStillOpen()
+    private void OnPicked(ListPick pick)
     {
-        var addon = _gameGui.GetAddonByName(DialogueAddons.SelectYesno);
-        return !addon.IsNull && addon.Address == _openAddress && addon.IsVisible;
-    }
-
-    private void OnPostSetup(AddonEvent type, AddonArgs args)
-    {
-        if (!DialogueAddons.SelectYesnoIsSkipPrompt(_condition))
+        if (!_reported || pick.AddonAddress != _openAddress || pick.Index != YesIndex)
             return;
 
-        _openAddress = args.Addon.Address;
-        _reported = false;
-        _positionAfterReport = null;
-        _pending.Drop();
-    }
-
-    private void OnPreReceiveEvent(AddonEvent type, AddonArgs args)
-    {
-        if (!_reported || args.Addon.Address != _openAddress || _tracker.Current == null
-            || args is not AddonReceiveEventArgs eventArgs)
-            return;
-
-        if ((AtkEventType)eventArgs.AtkEventType != AtkEventType.ButtonClick || eventArgs.PreventOriginalRequested)
-            return;
-
-        if (eventArgs.EventParam == NoEventParam)
+        if (_held && _client.State.SkipHold != null)
         {
-            CancelIfStillOnPrompt();
+            pick.Suppress = true;
             return;
         }
 
-        if (eventArgs.EventParam != YesEventParam || _client.RequestAdvance() == AdvanceDecision.Proceed)
+        if (_client.RequestSkip() == AdvanceDecision.Proceed)
             return;
 
-        eventArgs.PreventOriginal();
-        if (_client.State.CurrentPosition is { } position)
-            _pending.Hold(position);
+        pick.Suppress = true;
+        _held = true;
+        _log.Info(nameof(OnPicked), "skip Yes held");
     }
 
-    private void OnPreFinalize(AddonEvent type, AddonArgs args)
+    private void OnReleased(LinePosition position)
     {
-        if (args.Addon.Address != _openAddress)
+        if (position.Kind != LineKind.Skip || !_held)
             return;
 
-        CancelIfStillOnPrompt();
+        _held = false;
+        _released = true;
+    }
+
+    private void Close()
+    {
+        if (_reported)
+            _client.CloseSkipPrompt();
         _openAddress = 0;
-        _reported = false;
-        _positionAfterReport = null;
-        _pending.Drop();
+        Reset();
     }
 
-    // A later line already ended the prompt's hold; cancelling then would end that line's hold instead.
-    private void CancelIfStillOnPrompt()
-    {
-        _pending.Drop();
-        if (_reported && _client.State.CurrentPosition == _positionAfterReport)
-            _client.CancelHold();
-    }
+    // ExitDialogue already cleared the client's prompt state; a prompt still open is reported again.
+    private void OnDialogueEnded() => Reset();
 
-    private void OnDialogueEntered(DialogueContext dialogue)
+    private void Reset()
     {
         _reported = false;
-        _positionAfterReport = null;
-        _pending.Drop();
+        _held = false;
+        _released = false;
     }
-
-    private void OnDialogueEnded() => _pending.Drop();
 }

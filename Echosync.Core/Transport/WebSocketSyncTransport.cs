@@ -235,7 +235,7 @@ public sealed class WebSocketSyncTransport : ISyncTransport
         }
         catch (Exception exception)
         {
-            log.Error(nameof(RunAttemptAsync), $"Connect failed: {exception.Message}");
+            log.Warning(nameof(RunAttemptAsync), $"Connect failed: {exception.Message}");
             connection.TrySetOutcome(new AttemptOutcome(DisconnectReason.Network, true));
             return await connection.Outcome.ConfigureAwait(false);
         }

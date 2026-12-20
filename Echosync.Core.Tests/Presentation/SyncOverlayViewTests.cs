@@ -71,15 +71,14 @@ public class SyncOverlayViewTests
     }
 
     [Theory]
-    [InlineData(LineKind.Line, OverlayKind.Talk)]
-    [InlineData(LineKind.Choice, OverlayKind.Talk)]
-    [InlineData(LineKind.Skip, OverlayKind.SkipPrompt)]
-    public void Kind_FollowsPositionKind(LineKind kind, OverlayKind expected)
+    [InlineData(LineKind.Line)]
+    [InlineData(LineKind.Choice)]
+    public void Kind_IsTalk_ForLinesAndChoices(LineKind kind)
     {
         var model = View.Build(State(Group([Me()]), kind: kind));
 
         Assert.True(model.Visible);
-        Assert.Equal(expected, model.Kind);
+        Assert.Equal(OverlayKind.Talk, model.Kind);
     }
 
     [Fact]
@@ -107,23 +106,73 @@ public class SyncOverlayViewTests
         Assert.Null(model.More);
     }
 
-    [Fact]
-    public void SkipGroup_ListsWaitingParticipantsAsWaiting()
-    {
-        var group = Group(
-        [
-            Me(ready: true),
-            new("m-w1", "Wendy", false, true),
-            new("m-w2", "Walt", false, true),
-        ]);
+    private static SyncClientState WithSkip(SyncClientState state, GroupSummary? skip, bool promptOpen,
+        CutsceneSkipMode mode = CutsceneSkipMode.Synced, bool skipHeld = false) =>
+        state with
+        {
+            Settings = new ChannelSettings(mode),
+            SkipPromptOpen = promptOpen,
+            SkipGroup = skip,
+            SkipHold = skipHeld ? new LinePosition(3, LineKind.Skip) : null,
+        };
 
-        var model = View.Build(State(group, kind: LineKind.Skip));
+    private static GroupSummary SkipVote() => Group(
+    [
+        Me(ready: true),
+        new("m-s", "Sam", false, true),
+        new("m-w", "Wendy", false, true),
+    ]);
+
+    [Fact]
+    public void OwnPromptOpen_ShowsOnlyTheSkipVote_WithWaitingMembers_AndNoOthers()
+    {
+        var line = Group([Me(), new("m-b", "Bob", true, true)], [new OtherParticipantInfo("m-o", "Olga", true, false, 1)]);
+
+        var model = View.Build(WithSkip(State(line), SkipVote(), promptOpen: true, skipHeld: true));
 
         Assert.Equal(OverlayKind.SkipPrompt, model.Kind);
         Assert.Equal(
-            [(Own, OverlayMemberState.Ready), ("m-w2", OverlayMemberState.Waiting), ("m-w1", OverlayMemberState.Waiting)],
+            [(Own, OverlayMemberState.Ready), ("m-s", OverlayMemberState.Waiting), ("m-w", OverlayMemberState.Waiting)],
             model.Rows.Select(r => (r.MemberId, r.State)).ToList());
         Assert.Equal(UiText.Key("{0}/{1} ready", UiText.Plain("1"), UiText.Plain("3")), model.ReadyCount);
+        Assert.Empty(model.OthersLines);
+        Assert.Null(model.SkipHint);
+        Assert.True(model.ContinueEnabled);
+    }
+
+    [Fact]
+    public void OwnPromptOpen_BeforeTheSkipStateArrives_IsHidden()
+    {
+        var model = View.Build(WithSkip(State(Group([Me()])), null, promptOpen: true));
+
+        Assert.False(model.Visible);
+    }
+
+    [Fact]
+    public void SkipVoteListingTheMember_AddsTheHintWithTheSkipCount_ToTheTalkOverlay()
+    {
+        var model = View.Build(WithSkip(State(Group([Me(), new("m-b", "Bob", true, true)])), SkipVote(), promptOpen: false));
+
+        Assert.Equal(OverlayKind.Talk, model.Kind);
+        Assert.Equal(UiText.Key("{0}/{1} ready", UiText.Plain("1"), UiText.Plain("2")), model.ReadyCount);
+        Assert.Equal(UiText.Key("Waiting for skip: {0}/{1}", UiText.Plain("1"), UiText.Plain("3")), model.SkipHint);
+    }
+
+    [Fact]
+    public void NoSkipVote_NoHint()
+    {
+        var model = View.Build(WithSkip(State(Group([Me()])), null, promptOpen: false));
+
+        Assert.Null(model.SkipHint);
+    }
+
+    [Fact]
+    public void FreeChannel_WithThePromptOpen_ShowsTheTalkOverlayWithoutHint()
+    {
+        var model = View.Build(WithSkip(State(Group([Me()])), null, promptOpen: true, mode: CutsceneSkipMode.Free));
+
+        Assert.Equal(OverlayKind.Talk, model.Kind);
+        Assert.Null(model.SkipHint);
     }
 
     [Fact]

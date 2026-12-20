@@ -22,7 +22,7 @@
 - [x] Separate log window (the debug-only fake-user tools were removed again in M4: no DEBUG-only code)
 
 ## M4: Release
-- [ ] Release test plan written and run in-game with two clients
+- [x] Release test plan written and run in-game with two clients
 - [ ] Plugin and server released
 
 ## Backlog

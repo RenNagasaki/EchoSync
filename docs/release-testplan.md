@@ -160,7 +160,7 @@ overlays, the M and U cases run in this pass).
 
 | ID | Steps | Expected | Result |
 |---|---|---|---|
-| P1 | Deploy the v2 image built from this tree as the new public server `wss://echosync.rennagasaki.dev` behind its reverse proxy, before the release (the address has no users until the plugin is published). Run it on the host and proxy path that serve the address after the release, not on an interim server: the checks below depend on that proxy. No registry holds a v2 image before the release (publishing to ghcr would move `:latest` for self-hosters), so the image is built locally and copied to the host without a registry (`docker save` / `docker load`) under a local tag. Settings: `Echosync__TrustedProxies` set to the proxy, `logs/` writable for UID 1654. | `/ws` upgrades; `/main` reaches the server and gets 1008; a connection stays open over 60 s without a dialogue (proxy timeouts longer than the 15 s ping and the 45 s idle close); the server log shows the real client IP, not the proxy's; log files are written. | `open` |
+| P1 | Deploy the v2 image built from this tree as the new public server `wss://echosync.rennagasaki.dev` behind its reverse proxy, before the release (the address has no users until the plugin is published). Run it on the host and proxy path that serve the address after the release, not on an interim server: the checks below depend on that proxy. No registry holds a v2 image before the release (publishing to ghcr would move `:latest` for self-hosters), so the image is built locally and copied to the host without a registry (`docker save` / `docker load`) under a local tag. Settings: `Echosync__TrustedProxies` set to the proxy, `logs/` writable for UID 1654. | `/ws` upgrades; `/main` reaches the server and gets 1008; a connection stays open over 60 s without a dialogue (proxy timeouts longer than the 15 s ping and the 45 s idle close); the server log shows the real client IP, not the proxy's; log files are written. | pass 2026-12-20 (server commit 87b7661, image built locally from a clean archive, never pushed; on the host and proxy path that serve the public address after the release): `/ws` answered 101 through the proxy; `/main` got close 1008 with the update message; two clients stayed connected 79 s and 3.5 min without a dialogue, no close or reconnect; the server log shows the clients' public addresses, not the proxy's; daily log file written by uid 1654. Two clients synced a Talk line; idle CPU 0.1-0.2 %, memory 68-88 MiB, no restarts. Server and protocol code unchanged since 87b7661 (checked at 7cd5799); a release candidate that changes `Echosync-Server/` or `Echosync-Data/` needs P1 again |
 
 ## 5. Mixed-state matrix
 
@@ -184,7 +184,7 @@ Run in this order. Each step names its check. Time budget for the window: plan a
 tag to the pluginmaster publication.
 
 1. **Pre-release done.** Every case in sections 1-4 has a result, no `fail` open, the plan is finished and the
-   full verify on `main` is green.
+   full verify on `main` is green. P1 ran on server commit 87b7661: if `Echosync-Server/` or `Echosync-Data/` changed since, run P1 again first.
 2. **Default branch `main`.** Publish `main` to origin with upstream tracking. Protect `main` if the CI variables are
    protected. Switch the GitLab default branch to `main` and run a new pipeline on `main`. Check: the mirror job is
    green and GitHub has `main`. Then switch the GitHub default branch to `main`. GitHub `master` stays for now.

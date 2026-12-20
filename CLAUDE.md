@@ -44,8 +44,10 @@ Inherits all conventions from the parent `../CLAUDE.md`.
   build and test of `Echosync.sln` (Debug, x64, `EnableWindowsTargeting`) against the unpinned
   `dalamud-distrib/latest.zip`; it logs the zip sha256 and the Dalamud version. Job `echotools-ref-check` (stage
   `verify`, branches and tags) fails unless the Echotools gitlink, `ECHOTOOLS_REF` and the include `ref` are the same
-  full SHA. `privacy-gate` and the template job `mirror-to-github` need both (repo keys set only `needs:`). No
-  `ci-verify: full` marker yet.
+  full SHA. `privacy-gate` and the template job `mirror-to-github` need both (repo keys set only `needs:`).
+- Qualified CI (2026-12-20): `verify` runs everything `.claude/verify.js` runs (no level split); every mirror,
+  release and `.post` job waits for it directly or through `mirror-to-github`/stage order. No local full run.
+ci-verify: full
 - Release jobs come from Echotools `ci/plugin-release.gitlab-ci.yml` (include `project: echotools/echotools`, `ref` =
   literal full SHA of the Echotools submodule commit, same value in the global `ECHOTOOLS_REF`; README of Echotools >
   Release tool). Global `RELEASE_*` variables configure it (`RELEASE_CHECKLIST_ARGS` empty; `*_ARGS` without quotes or

@@ -3,7 +3,7 @@
 ## M0: Foundation
 - [x] Build green on the current KamiToolKit/Echotools pointers, legacy ImGui windows removed
 - [x] Default branch `main` everywhere (local, GitLab, GitHub mirror, GitHub workflows)
-- [ ] GitLab CI runs build and tests; mirror depends on it
+- [x] GitLab CI runs build and tests; mirror depends on it
 
 ## M1: Server and protocol v2
 - [x] Protocol v2 specified and shared contracts in Echosync-Data

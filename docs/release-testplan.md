@@ -132,7 +132,7 @@ character, account or Discord names into them; say "test server", "client A", "c
 
 | ID | Steps | Expected | Result |
 |---|---|---|---|
-| U1 | Both windows open, cursor in a text input, disable the plugin. | No crash, no "not disposed" errors in the Dalamud log. | pass (2026-12-17) |
+| U1 | Both windows open, cursor in a text input, disable the plugin. | No crash, no "not disposed" errors in the Dalamud log. | pass (2026-12-17); the NullReferenceException in `MainWindow.Refresh` seen 2026-12-17 on reload is fixed (no node access after `Dispose`/`OnFinalize`): rerun pass 2026-12-20 (Mac, no exception in the in-game log) |
 | U2 | Disable while Talk is open and the overlay is shown. | No crash; Talk stays usable. | pass (2026-12-17, client A and B) |
 | U3 | Disable while in a sync group with B. | B sees A leave; B's barrier no longer waits for A. | pass (2026-12-17, client A and B) |
 | U4 | Enable again after U1-U3. | Connects (if connect at start is on), windows work. | pass (2026-12-17) |
@@ -160,7 +160,7 @@ overlays, the M and U cases run in this pass).
 
 | ID | Steps | Expected | Result |
 |---|---|---|---|
-| P1 | Deploy the v2 image built from this tree as the new public server `wss://echosync.rennagasaki.dev` behind its reverse proxy, before the release (the address has no users until the plugin is published). Settings: `Echosync__TrustedProxies` set to the proxy, `logs/` writable for UID 1654. | `/ws` upgrades; `/main` reaches the server and gets 1008; a connection stays open over 60 s without a dialogue (proxy timeouts longer than the 15 s ping and the 45 s idle close); the server log shows the real client IP, not the proxy's; log files are written. | `open` |
+| P1 | Deploy the v2 image built from this tree as the new public server `wss://echosync.rennagasaki.dev` behind its reverse proxy, before the release (the address has no users until the plugin is published). Run it on the host and proxy path that serve the address after the release, not on an interim server: the checks below depend on that proxy. No registry holds a v2 image before the release (publishing to ghcr would move `:latest` for self-hosters), so the image is built locally and copied to the host without a registry (`docker save` / `docker load`) under a local tag. Settings: `Echosync__TrustedProxies` set to the proxy, `logs/` writable for UID 1654. | `/ws` upgrades; `/main` reaches the server and gets 1008; a connection stays open over 60 s without a dialogue (proxy timeouts longer than the 15 s ping and the 45 s idle close); the server log shows the real client IP, not the proxy's; log files are written. | `open` |
 
 ## 5. Mixed-state matrix
 
@@ -197,7 +197,7 @@ tag to the pluginmaster publication.
 5. **Window.**
    1. Publish tag `server-v2.0.0`. Check: GitLab tag pipeline green, GitHub workflow "Build Server Image" green,
       ghcr has `:2.0.0`, and `:latest` has the same digest.
-   2. Switch the public server `echosync.rennagasaki.dev` from the P1 image to `:2.0.0`, same settings (proxy timeouts,
+   2. Switch the public server `echosync.rennagasaki.dev` from the local P1 image to `:2.0.0` pinned by its digest, same settings (proxy timeouts,
       `Echosync__TrustedProxies`, writable log dir).
    3. S1 (below).
    4. Only after S1 passed: publish the GitHub release (Discord post), then at once publish the pluginmaster

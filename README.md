@@ -62,16 +62,9 @@ Clicks inside these windows and on the overlay's button never advance the dialog
 
 Echosync requires a server to coordinate dialogue sync between players. You can use the public server at `wss://echosync.rennagasaki.dev` or host your own.
 
-### Option 1: Download from Releases
+The server listens on port **2053**. Make sure this port is reachable for your players (firewall/port forwarding).
 
-1. Download the latest `echosync-server.zip` from [Releases](https://github.com/RenNagasaki/Echosync/releases).
-2. Extract and run:
-   ```
-   Echosync-Server.exe
-   ```
-3. The server starts on port **2053**. Make sure this port is accessible to your players (firewall/port forwarding).
-
-### Option 2: Docker
+### Option 1: Docker
 
 Pull and run the pre-built image from GitHub Container Registry:
 
@@ -90,11 +83,19 @@ services:
     restart: unless-stopped
 ```
 
-> **Protocol v2 (unreleased):** the server in this repository speaks protocol v2 on the WebSocket endpoint `/ws`
-> (JSON messages, spec in [docs/protocol-v2.md](docs/protocol-v2.md)). Its image is published with a `server-v*`
-> release tag (or a manual run of the image workflow, which also moves `:latest`); until that release `:latest` is
-> still the 0.10 server that the released 0.10 plugin needs. The plugin in this repository speaks v2. v1 clients connecting to
-> `/main` are closed with the message "Echosync protocol v2 required, update the plugin".
+To pin a version, use a release tag such as `:2.0.0` instead of `:latest`.
+
+### Option 2: From source
+
+With the .NET 10 SDK, from a clone of this repository (`git clone --recursive`):
+
+```bash
+dotnet run --project Echosync-Server -c Release
+```
+
+> **Protocol v2:** server 2.0 and plugin 1.0 speak protocol v2 on the WebSocket endpoint `/ws` (JSON messages, spec in
+> [docs/protocol-v2.md](docs/protocol-v2.md)). Plugin 1.0 needs a 2.0 server; 0.10 plugins connecting to `/main` are
+> closed with the message "Echosync protocol v2 required, update the plugin".
 
 ### Server Configuration
 

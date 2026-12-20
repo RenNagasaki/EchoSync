@@ -22,11 +22,10 @@
 - [x] Separate log window (the debug-only fake-user tools were removed again in M4: no DEBUG-only code)
 
 ## M4: Release
-- [ ] Release test plan written and run in-game with two clients and the bot
+- [ ] Release test plan written and run in-game with two clients
 - [ ] Plugin and server released
 
 ## Backlog
-- Shared game data library (rename the echoscd repo; dialogue line lookup NPC -> sheet rows in the style of Echokraut's harvest, moved out of `LineCandidateSource`), then use it here as a submodule. Blocks the M4 release: without it no line gets a row key (T6, T10 failed).
 - Cutscene lines with gender-dependent text (Er/Sie) get no row key (no NPC, so no candidates) and split by text
   hash between same-language members. Fix: use the echodata cutscene text lookup (echodata Backlog "Cutscene text
   lookup") as candidates for cutscene lines without a speaker.

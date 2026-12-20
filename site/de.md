@@ -5,10 +5,10 @@ summary: Echosync ist ein kostenloses, inoffizielles Dalamud-Plugin für Final F
 
 ## features
 
-- **Gemeinsamer Dialog:** Sprecht ihr mit demselben NPC, geht der Dialog erst weiter, wenn alle in der Gruppe weitergeklickt haben, so überspringt niemand etwas.
+- **Gemeinsamer Dialog:** Sprecht ihr mit demselben NPC, geht der Dialog erst weiter, wenn alle in der Gruppe weitergeklickt haben, so überspringt niemand etwas. Auswahldialoge warten, bis alle gewählt haben, und auf Wunsch überspringt die ganze Gruppe eine Zwischensequenz gemeinsam.
 - **Bereit-Anzeige:** Ein kleiner Zähler wie `1/2` am Dialogfenster zeigt, wie viele schon weitergeklickt haben.
 - **Automatische Gruppen:** Spieler werden nach NPC und Dialogzeile zusammengefasst; bist du allein, läuft der Dialog ganz normal weiter.
-- **Kein Hängenbleiben:** Klickt jemand 30 Sekunden lang nicht weiter, gibt der Server den Schritt für ihn frei.
+- **Niemand muss ewig warten:** Ein Knopf "Ohne Warten fortfahren" gibt alle frei, die schon bereit sind; automatisch weitergeschaltet wird niemand.
 - **Private Kanäle:** Jeder Kanal hat ein Passwort, damit nur deine Gruppe beitreten kann.
 - **Vier Sprachen:** Die Oberfläche gibt es auf Englisch, Deutsch, Französisch und Japanisch.
 
@@ -16,7 +16,7 @@ summary: Echosync ist ein kostenloses, inoffizielles Dalamud-Plugin für Final F
 
 Echosync ist ein kostenloses, inoffizielles Drittanbieter-Plugin für das Plugin-Framework Dalamud und steht in keiner Verbindung zu Square Enix. Ein Sync-Server entscheidet, wann ein Dialog weitergeht, sodass kein Client allein vorspringen kann.
 
-Du kannst den öffentlichen Server des Projekts nutzen, dessen Adresse voreingestellt ist, oder einen eigenen Server betreiben, als Download für Windows oder als Docker-Image. Der öffentliche Server protokolliert nur die IP-Adressen der Verbindungen und sammelt keine Charakter- oder Spieldaten.
+Du kannst den öffentlichen Server des Projekts nutzen, dessen Adresse voreingestellt ist, oder einen eigenen Server als Docker-Image betreiben. Der öffentliche Server protokolliert nur die IP-Adressen der Verbindungen und sammelt keine Charakter- oder Spieldaten.
 
 Auf Wunsch synchronisiert Echosync nur NPCs mit einer Markierung über dem Kopf, etwa Auftraggeber, und verbindet sich beim Laden des Plugins automatisch mit dem Server.
 
@@ -36,7 +36,7 @@ https://raw.githubusercontent.com/RenNagasaki/MyDalamudPlugins/master/pluginmast
 
 - Final Fantasy XIV mit XIVLauncher und Dalamud
 - Freunde, die Echosync ebenfalls nutzen und demselben Kanal beitreten
-- Für einen eigenen Server: Windows oder Docker und ein für deine Gruppe erreichbarer Port
+- Für einen eigenen Server: Docker und ein für deine Gruppe erreichbarer Port
 
 ## faq
 

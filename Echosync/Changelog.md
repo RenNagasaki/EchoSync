@@ -31,5 +31,8 @@
 ## Known limitations
 - Auto-advance (the game's own or another plugin's) is not synced yet.
 - Different cutscenes in the same area and quest event wait for each other's skip.
+- Cutscene lines whose text depends on the character's gender are not matched between players of different genders
+  yet; such a line falls back to waiting only for players with the same text.
+- In a cutscene that cannot be skipped, Esc on a dialogue box may still advance it without waiting.
 - After a skip released with "Continue without waiting", the line counters of the skipped and the waiting players can
   differ for the rest of that quest event.

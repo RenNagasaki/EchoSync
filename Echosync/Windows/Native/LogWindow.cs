@@ -44,6 +44,7 @@ public sealed unsafe class LogWindow : NativeAddon
     private CheckboxNode? _jumpCheck;
     private float _contentWidth;
     private int _activeTab;
+    private bool _disposed;
 
     private string _filterMethod = "";
     private string _filterMessage = "";
@@ -66,6 +67,7 @@ public sealed unsafe class LogWindow : NativeAddon
 
     public override void Dispose()
     {
+        _disposed = true;
         _log.LogUpdated -= OnLogUpdated;
         base.Dispose();
     }
@@ -133,8 +135,12 @@ public sealed unsafe class LogWindow : NativeAddon
         }
     }
 
+    // Same contract as MainWindow.OnUpdate: no node access after Dispose or Finalize.
     protected override void OnUpdate(AtkUnitBase* addon)
     {
+        if (_disposed)
+            return;
+
         try
         {
             _log.UpdateMainThreadLogs();
@@ -149,6 +155,8 @@ public sealed unsafe class LogWindow : NativeAddon
             _log.Error(nameof(OnUpdate), $"Error in the log window update: {ex}", new EchoEventId(0, TextSource.None));
         }
     }
+
+    protected override void OnFinalize(AtkUnitBase* addon) => _rows = null;
 
     private LogSourceConfig ActiveConfig => _configuration.GetLogConfig(Sources[_activeTab]);
 

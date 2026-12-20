@@ -125,36 +125,30 @@ release-check: testplan=docs/release-testplan.md live=Echosync.png,docker-compos
   (integration over real `ClientWebSocket`, app on port 0, options shortened per test).
 - The ghcr image is published only on `server-v*` tags; `:latest` stays the 0.10 server until the M4 release.
 
-## In-game assumptions to verify in M4 (unverified, set in M2 without game access)
+## In-game facts (M4 test run 2026-12-16..20, results in `docs/release-testplan.md`)
 - T10 (2026-12-16): EventState1/2, scene object and event handlers are empty during Talk; only the targeted NPC's
   base id is reliable, so candidates come from that NPC's ENpcData via echodata. Row keys: `quest/<NNN>/<Quest.Id>/<row>`,
   `custom/<NNN>/<CustomTalk.Name>/<row>`, `DefaultTalk/<row>/<column>` with the full DefaultTalk row id (0x90000..).
-- `ISeStringEvaluator` resolves name and gender macros so row keys match across clients and languages; a row spread
+- `ISeStringEvaluator` resolves name and gender macros, so row keys match across names and genders (T6); a row spread
   over several boxes resolves by containment; the event wraps the cutscene (same eventKey before and after a skip).
-- `PreventOriginal()` suppresses the Talk advance and the CutSceneSelectString pick; the synthetic Talk click passes
-  PreReceiveEvent; controller confirm is `InputReceived` InputId 1 on Talk. Esc on Talk is InputId 3: it opens the skip
-  prompt in a skippable cutscene but advances Talk elsewhere (also with a "cannot skip" warning), so `TalkInputRule`
-  holds it like a confirm outside cutscene flags; unskippable cutscenes with a cutscene flag are unmeasured;
-  `FireCallbackInt(index)` picks an option. Controller picks on SelectString are unmeasured (assumed PopupMenu like
-  keyboard).
+- `PreventOriginal()` suppresses the Talk advance; the synthetic Talk click passes PreReceiveEvent; controller confirm
+  is `InputReceived` InputId 1 on Talk. Esc on Talk is InputId 3: it opens the skip prompt in a skippable cutscene but
+  advances Talk elsewhere (also with a "cannot skip" warning), so `TalkInputRule` holds it like a confirm outside
+  cutscene flags (K8); `FireCallbackInt(index)` picks an option.
 - Measured 2026-12-17: the cutscene skip prompt is a SelectString (options Yes 0 / No 1) opened by Esc on Talk, with
   `OccupiedInCutSceneEvent` set and `OccupiedInQuestEvent` either way; mouse and numpad picks of any SelectString
   arrive only at `PopupMenu.ReceiveEvent` as `ListItemClick`; suppressing it keeps the prompt open and
   `FireCallbackInt(0)` skips later; the same mouse click also reaches Talk below. The cutscene flag is set several
   seconds before the first Talk box. Talk raises PostRefresh per box; choice options are filled at PostSetup.
-- Non-101 upgrade detection against the real 0.10 server / reverse proxy.
-
-## M3 UI checks for M4 (unverified, built without game access)
-- Overlay placement above Talk and the skip prompt (SelectString) (overlap with the Echokraut toolbar, clipping); icon ids in
-  `OverlayIcons` (60081/60082/61502 are guesses).
-- The overlay Continue button neither advances Talk nor picks a list option, and does call continue; clicks in the
-  main and log windows over Talk never advance it, at HUD scale 100 % and above (right/bottom strip).
-- Skip-prompt overlay only on the cutscene skip prompt (not teleport/discard), also when the prompt is open at load;
-  choices show the Talk overlay only while Talk is visible.
-- Unload with both windows open and a focused input, and while Talk is open; Echosync has no close-wait or focus
-  guard like Echokraut's `NativeWindowManager` (add one if this crashes).
-- Inputs: text typed without Enter then Connect/Apply; Revert restores the inputs; log tab switch and filters;
-  error text wrapping and member list with 24+ members.
+- A non-v2 server (HTTP answer without 101) shows "The server refused the connection" (W9).
+- UI: overlays live in KamiToolKit's overlay layer (O1, U5); `OverlayIcons` ids checked against the game data; the
+  overlay button and clicks in own windows never advance Talk (O2, M*); unload with open windows and a focused
+  input is safe because `MainWindow`/`LogWindow` skip `OnUpdate` after `Dispose` and drop node refs in `OnFinalize`
+  (KamiToolKit force-disposes nodes of a still-closing addon at unload; U1 rerun 2026-12-20).
+- Still unverified (skipped by developer decision 2026-12-20, risk accepted): CutSceneSelectString picks (C-2),
+  controller picks on list windows (C-3, assumed PopupMenu like keyboard), Esc in an unskippable cutscene (K8, may
+  advance; changelog limitation), cross-language grouping (T5), auto-advance (T12), CustomTalk/quest-id row keys
+  (T3/T4), long error texts in other languages (W7), 24+ members (W8), 9+ group rows (O3, only 2 members reached), log window filters (L1).
 
 ## Git-Remotes
 - `origin` → privates GitLab, Projekt `echotools/echosync` (Hauptremote, hierhin pushen).

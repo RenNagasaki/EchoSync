@@ -64,6 +64,7 @@ public sealed unsafe class MainWindow : NativeAddon
     private readonly HorizontalListNode?[] _memberRows = new HorizontalListNode?[MemberListView.MaxRows];
     private LiveText? _moreMembers;
     private bool? _enabledShown;
+    private bool _disposed;
 
     [SetsRequiredMembers]
     public MainWindow(
@@ -87,6 +88,12 @@ public sealed unsafe class MainWindow : NativeAddon
     }
 
     public event Action? OpenLogRequested;
+
+    public override void Dispose()
+    {
+        _disposed = true;
+        base.Dispose();
+    }
 
     protected override void OnSetup(AtkUnitBase* addon, Span<AtkValue> atkValueSpan)
     {
@@ -114,8 +121,13 @@ public sealed unsafe class MainWindow : NativeAddon
         }
     }
 
+    // A closing addon still gets updates until the game finalizes it; at unload KamiToolKit
+    // force-disposes its nodes before that, so nothing may touch them after Dispose or Finalize.
     protected override void OnUpdate(AtkUnitBase* addon)
     {
+        if (_disposed)
+            return;
+
         try
         {
             Refresh();
@@ -125,6 +137,8 @@ public sealed unsafe class MainWindow : NativeAddon
             _log.Error(nameof(OnUpdate), $"Error in the main window update: {ex}", new EchoEventId(0, TextSource.None));
         }
     }
+
+    protected override void OnFinalize(AtkUnitBase* addon) => _panel = null;
 
     private void BuildSettings(ScrollingListNode list)
     {

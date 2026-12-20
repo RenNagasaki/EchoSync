@@ -5,10 +5,10 @@ summary: Echosync is a free, unofficial Dalamud plugin for Final Fantasy XIV. An
 
 ## features
 
-- **Shared dialogue:** When you talk to the same NPC, the dialogue only advances once everyone in the group has clicked, so nobody skips ahead.
+- **Shared dialogue:** When you talk to the same NPC, the dialogue only advances once everyone in the group has clicked, so nobody skips ahead. Choice dialogues wait until everyone has picked, and if you like, the whole group skips a cutscene together.
 - **Ready indicator:** A small counter such as `1/2` on the dialogue box shows how many players have clicked.
 - **Automatic groups:** Players are grouped by NPC and dialogue line; when you are alone, dialogue advances as usual.
-- **No getting stuck:** If someone does not click for 30 seconds, the server grants the step for them.
+- **Nobody is left waiting:** A "Continue without waiting" button releases everyone who is ready; nobody is advanced automatically.
 - **Private channels:** Every channel has a password, so only your group can join.
 - **Four languages:** The interface is available in English, German, French and Japanese.
 
@@ -16,7 +16,7 @@ summary: Echosync is a free, unofficial Dalamud plugin for Final Fantasy XIV. An
 
 Echosync is a free, unofficial third-party plugin for the Dalamud plugin framework and is not affiliated with Square Enix. A sync server decides when a dialogue moves on, so no client can skip ahead on its own.
 
-You can use the project's public server, whose address is preset, or run your own server, as a Windows download or as a Docker image. The public server only logs the IP addresses of connections and collects no character or game data.
+You can use the project's public server, whose address is preset, or run your own server as a Docker image. The public server only logs the IP addresses of connections and collects no character or game data.
 
 If you like, Echosync syncs only NPCs with a marker above their head, such as quest givers, and connects to the server automatically when the plugin loads.
 
@@ -36,7 +36,7 @@ https://raw.githubusercontent.com/RenNagasaki/MyDalamudPlugins/master/pluginmast
 
 - Final Fantasy XIV with XIVLauncher and Dalamud
 - Friends who also use Echosync and join the same channel
-- For your own server: Windows or Docker and a port your group can reach
+- For your own server: Docker and a port your group can reach
 
 ## faq
 

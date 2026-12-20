@@ -2,7 +2,7 @@
 
 ## M0: Foundation
 - [x] Build green on the current KamiToolKit/Echotools pointers, legacy ImGui windows removed
-- [ ] Default branch `main` everywhere (local, GitLab, GitHub mirror, GitHub workflows)
+- [x] Default branch `main` everywhere (local, GitLab, GitHub mirror, GitHub workflows)
 - [ ] GitLab CI runs build and tests; mirror depends on it
 
 ## M1: Server and protocol v2
@@ -24,7 +24,7 @@
 ## M4: Release
 - [x] Release test plan written and run in-game with two clients
 - [x] Release pipeline: testing channel and promote through the shared Echotools release tool
-- [ ] Plugin and server released
+- [x] Plugin and server released
 
 ## Backlog
 - Cutscene lines with gender-dependent text (Er/Sie) get no row key (no NPC, so no candidates) and split by text

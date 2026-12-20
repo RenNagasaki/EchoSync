@@ -255,7 +255,7 @@ schedule promotes to stable after 3 days.
 
 | ID | Steps | Expected | Result |
 |---|---|---|---|
-| S1 | Two 1.0 Release clients against `wss://echosync.rennagasaki.dev`: connect, one synced Talk line, one choice, manual continue. | As T1, C-1, M1. | `open` |
+| S1 | Two 1.0 Release clients against `wss://echosync.rennagasaki.dev`: connect, one synced Talk line, one choice, manual continue. | As T1, C-1, M1. | pass 2026-12-20 (client A and B, Mac; `release-build` zip of tag 1.0.0.1 against the public 2.0.0 server) |
 | S2 | In the plugin installer, after the pluginmaster publication (step 5). | 1.0.0.1 offered as stable and as testing version; install works; the icon shows; "Receive plugin testing versions" is not greyed out. | `open` |
 
 ## 7. Mapping: M4 assumptions and UI checks to cases

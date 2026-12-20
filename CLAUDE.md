@@ -17,11 +17,12 @@ Inherits all conventions from the parent `../CLAUDE.md`.
 
 ## Submodules (Echotools + echodata, never edit in place)
 - KamiToolKit comes only from `Echotools/KamiToolKit` (no root copy since 2026-12-17): Echotools' gitlink pins the one
-  version for every plugin, so a KamiToolKit bump is an Echotools pointer move. As of 2026-12-17: Echotools `f8047e5`,
-  KamiToolKit `15ef2f4` (same as Echokraut).
+  version for every plugin, so a KamiToolKit bump is an Echotools pointer move. As of 2026-12-20: Echotools `ee7642b`
+  (shared release tool), KamiToolKit `2e5f35e` (built unchanged; UI rerun block R1-R6 in `docs/release-testplan.md`).
+  An Echotools pointer move also moves the release template include `ref` and `ECHOTOOLS_REF` (CI section).
 - Echosync references `Echotools/Logging` and `Echotools/UI`; the latter for `ScrollingListNode`, which
   KamiToolKit removed (Echotools keeps the old names `RecalculateLayout`/`FitWidth` and maps them).
-- KamiToolKit namespace map (`15ef2f4`): nodes such as `TextNode`, `ResNode`, `TabBarNode` in
+- KamiToolKit namespace map (`15ef2f4`, unchanged in `2e5f35e`): nodes such as `TextNode`, `ResNode`, `TabBarNode` in
   `KamiToolKit.UI.Nodes`; `CheckboxNode`, `TextButtonNode`, `TextInputNode` in `KamiToolKit.UI.Nodes.Components`;
   list layouts in `KamiToolKit.UI.Nodes.Layout`; `NativeAddon` and `NodeBase` in `KamiToolKit.Core.Primitives`;
   `AddonController` in `KamiToolKit.Services.Controllers` (init callbacks `OnPostSetup`/`OnPostUpdate`/`OnFinalize`;
@@ -41,15 +42,31 @@ Inherits all conventions from the parent `../CLAUDE.md`.
 - GitLab job `verify` (stage `verify`, every branch and tag pipeline, submodules cloned recursively for
   `Echotools/KamiToolKit`) mirrors `.claude/verify.js`: hook test, then
   build and test of `Echosync.sln` (Debug, x64, `EnableWindowsTargeting`) against the unpinned
-  `dalamud-distrib/latest.zip`; it logs the zip sha256 and the Dalamud version. `privacy-gate` and the
-  template job `mirror-to-github` need it (repo keys set only `needs:`). No `ci-verify: full` marker yet.
+  `dalamud-distrib/latest.zip`; it logs the zip sha256 and the Dalamud version. Job `echotools-ref-check` (stage
+  `verify`, branches and tags) fails unless the Echotools gitlink, `ECHOTOOLS_REF` and the include `ref` are the same
+  full SHA. `privacy-gate` and the template job `mirror-to-github` need both (repo keys set only `needs:`). No
+  `ci-verify: full` marker yet.
+- Release jobs come from Echotools `ci/plugin-release.gitlab-ci.yml` (include `project: echotools/echotools`, `ref` =
+  literal full SHA of the Echotools submodule commit, same value in the global `ECHOTOOLS_REF`; README of Echotools >
+  Release tool). Global `RELEASE_*` variables configure it (`RELEASE_CHECKLIST_ARGS` empty; `*_ARGS` without quotes or
+  spaces inside one argument). Stage `release`, four-number tags only (`server-v*` never matches):
+  `release-build` (template build + `nodejs`, then `check-plugin-zip.js`; artifact `latest.zip` + `tool/`, dotenv
+  `RELEASE_API_LEVEL`) and `github-release` (manual, needs `release-build` and `mirror-to-github`). No promote job:
+  Echokraut's daily schedule promotes every rollout file in the pluginmaster repo.
 - `.github/workflows/build-server-image.yml` publishes the ghcr image only on tags `server-v*` or manual dispatch,
   never on branch pushes (the mirror would publish every unreleased server change as `:latest`).
 
 ## Release
 release-check: testplan=docs/release-testplan.md live=Echosync.png,docker-compose.yml,.github/workflows/build-server-image.yml,Echosync-Server/Dockerfile,README.md,site/**,.gitlab-ci.yml
-- Manual release (no pipeline): test plan, rollout order and rollback in `docs/release-testplan.md`; check the built
-  zip with `node tools/release/check-plugin-zip.js`; the pluginmaster entry lives in `../mydalamudplugins`.
+- Plugin releases run through the tag pipeline: tag `<a.b.c.d>` equal to `<Version>` in `Echosync/Echosync.csproj` and
+  the first line `# Echosync <tag>` of `Echosync/Changelog.md` (one file, replaced per release, body of the GitHub
+  release); `release-build` checks both and the zip; the release owner starts `github-release` (GitHub release
+  `Echosync - v.<tag>` with asset `latest.zip`, pluginmaster testing channel). `RELEASE_ALSO_STABLE=1` on that job
+  writes stable too (used once, for 1.0.0.1); otherwise testing is promoted after 3 days. CI variables:
+  `RELEASE_ALLOWED_USER`, `PLUGINMASTER_PROJECT`, `MYDALAMUDPLUGINS_TOKEN`, `PLUGINMASTER_TRIGGER_TOKEN`; group
+  `GITHUB_USER`/`GITHUB_PAT`.
+- Test plan, rollout order and rollback in `docs/release-testplan.md`; the pluginmaster lives in `../mydalamudplugins`.
+  Tag `1.0.0.0` exists but was never released; 1.0.0.1 is the first 1.0 release.
 
 ## Project Structure
 

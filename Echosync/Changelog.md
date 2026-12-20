@@ -1,4 +1,6 @@
-# Echosync 1.0.0.0
+# Echosync 1.0.0.1
+
+The first 1.0 release. Version 1.0.0.0 was tagged but never released.
 
 ## Breaking change: update everyone, together
 - Echosync 1.0 speaks the new sync protocol v2. It only connects to a v2 server, and 0.10 plugins can no longer

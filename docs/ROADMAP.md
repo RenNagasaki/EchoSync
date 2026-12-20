@@ -23,6 +23,7 @@
 
 ## M4: Release
 - [x] Release test plan written and run in-game with two clients
+- [x] Release pipeline: testing channel and promote through the shared Echotools release tool
 - [ ] Plugin and server released
 
 ## Backlog

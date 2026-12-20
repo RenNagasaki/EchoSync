@@ -1,7 +1,9 @@
-# Echosync 1.0.0.0 / server 2.0.0 release test plan
+# Echosync 1.0.0.1 / server 2.0.0 release test plan
 
-Plan: `docs/plans/2026-12-14-release.md`. Pre-release cases run before the plan is finished; rollout cases (S*) run
-in the release window.
+Plans: `docs/plans/archive/2026-12-14-release.md` (cases, 1.0.0.0) and `docs/plans/archive/2026-12-20-release-pipeline.md`
+(release pipeline, 1.0.0.1). Tag `1.0.0.0` exists on GitLab and GitHub but was never released; 1.0.0.1 is the first
+1.0 release and the first one through the release pipeline. Pre-release cases run before the release; rollout cases
+(S*) run in the release window.
 
 Result field per case: `open` (not run), `pass`, `fail: <note>`, `not checkable: <reason>`. Only the tester fills a
 result, and only for a case that ran. Results are committed and mirrored: never write host names, IP addresses,
@@ -10,10 +12,14 @@ character, account or Discord names into them; say "test server", "client A", "c
 ## 1. Setup
 
 - **Build under test.** The plugin has no DEBUG-only code, so the Debug build that is deployed to the game PC
-  automatically after each green build runs the same code as the release. The release zip itself is checked at
-  release time (checklist step 3: clean tree at the tagged commit, `git submodule status --recursive` without `+` or `-` (Echotools, Echotools/KamiToolKit, echodata), delete
-  `Echosync/bin` and `Echosync/obj`, `dotnet build Echosync.sln -c Release -p:Platform=x64`, zip at
-  `Echosync/bin/x64/Release/Echosync/latest.zip`, `node tools/release/check-plugin-zip.js`).
+  automatically after each green build runs the same code as the release. The release zip is built by the tag
+  pipeline's `release-build` job (checklist step 3): a fresh clone of the tagged commit with all submodules
+  (Echotools, Echotools/KamiToolKit, echodata), the Echotools ref check, `dotnet build Echosync.sln -c Release
+  -p:Platform=x64 -p:EnableWindowsTargeting=true`, all tests, `check-inputs` of the shared release tool (tag equals
+  `<Version>` and the manifest, changelog heading `# Echosync <tag>`, writes the API level) and
+  `node tools/release/check-plugin-zip.js`. The zip stays at `Echosync/bin/x64/Release/Echosync/latest.zip` and is
+  kept as a job artifact for 30 days; S1 runs with that artifact. A local reproduction uses a clean tree,
+  `git submodule status --recursive` without `+` or `-`, and deletes `Echosync/bin` and `Echosync/obj` first.
   - Dalamud track and API level of client A and client B (installer > settings): not checkable: not run, skipped by developer decision 2026-12-20 (risk accepted)
 - **Test server.** Run `Echosync-Server` from this tree on a host both clients reach. Use `dotnet run --project
   Echosync-Server`, or the image built from `Echosync-Server/Dockerfile` on the Docker host with `./logs` writable for
@@ -145,6 +151,27 @@ KamiToolKit ed99707. Commit 11dc699 moved to 15ef2f4 (through Echotools f8047e5)
 new result next to the old one. Result: rerun on 15ef2f4 pass 2026-12-20 (client A and B, Mac; main window, log window,
 overlays, the M and U cases run in this pass).
 
+### UI rerun after KamiToolKit 2e5f35e
+
+The Echotools pointer of the release pipeline (Echotools `ee7642b`) moves KamiToolKit from 15ef2f4 to 2e5f35e
+(`git -C Echotools/KamiToolKit log --oneline 15ef2f4..2e5f35e`):
+
+- `909ef1e` Add INode interface to node interfaces (node interfaces, color nodes, `ListBoxNode`).
+- `2e5f35e` Update collision when resetting list options (`ListNode` updates the addon's collision list).
+
+Echosync builds unchanged against it. The list layouts are used by `MainWindow` (settings, status, member list) and
+`LogWindow` (headers, filters, rows). Rerun the 15ef2f4 rerun set on a build with this pointer, before the tag; add
+the result in this table, the results above stay.
+
+| ID | Steps | Expected | Result |
+|---|---|---|---|
+| R1 | W1-W10 on 2e5f35e. | As W1-W10. | `open` |
+| R2 | O1-O4 on 2e5f35e. | As O1-O4. | `open` |
+| R3 | M1-M3 on 2e5f35e. | As M1-M3. | `open` |
+| R4 | U1-U5 on 2e5f35e. | As U1-U5. | `open` |
+| R5 | Member list: A and B connected; B leaves and rejoins, changes its display name (Apply), then B's game process ends during a dialogue. | Member rows follow each change; name and state never overlap (W1 fix); no stale row; the inputs and buttons above the list stay clickable. | `open` |
+| R6 | Log window: `/es log` open during a synced dialogue; let rows arrive, scroll, switch tabs, change filters, click the filter inputs. | Rows update and scroll; filters apply; every input and tab stays clickable after rows are rebuilt; no crash. | `open` |
+
 ## 3. Pre-release server and bot cases
 
 | ID | Steps | Expected | Result |
@@ -174,52 +201,62 @@ covers it.
 | 1.0 | public 2.0 | Everyone after the window | Full sync | sections 2-3, S1 | covered by the test plan |
 | 1.0 | self-hosted `:latest` | Self-hosters at their next pull after the `server-v2.0.0` tag | Like public 2.0 | docker-compose comment, changelog | none |
 | any | any | README and website after the branch pipeline on `main` | Describe 1.0 while plugin and server may still be 0.10 | - | short when the branch step runs right before the window |
-| pluginmaster 0.10.0.0 | - | Until the new entry is published | Installer offers 0.10.0.0 with API 14 | - | none beyond today |
-| pluginmaster 1.0.0.0 | - | After publication | Installer offers the update; downloads from the published GitHub release | S2 | a draft release would make the links fail, so publish first |
-| IconUrl on `master` | - | Until the pluginmaster entry uses `main` | GitHub `master` keeps the last snapshot, icon still loads | - | broken icon if `master` is deleted first |
+| tag `1.0.0.1`, no release | - | Anyone on GitHub between step 3 and step 5 | Tag visible, no GitHub release, pluginmaster unchanged | - | none |
+| pluginmaster 0.10.0.0 (stable and testing) | - | Until `github-release` of 1.0.0.1 runs | Installer offers 0.10.0.0 with API 14, which does not load on API 15 | - | none beyond today |
+| pluginmaster 1.0.0.1 (testing and stable) | 2.0 | After `github-release` with `RELEASE_ALSO_STABLE=1` (step 5) | Installer offers 1.0.0.1 on both channels at once; downloads `latest.zip` from the published GitHub release `Echosync - v.1.0.0.1`; the rollout file is written, so the daily promote prints "already promoted" | Echotools ReleaseTool tests (`pluginmaster-beta --also-stable`, promote after it), S2 | the job publishes the release before it writes the pluginmaster, so the links never point at a draft |
+| pluginmaster 1.0.0.2 and later (testing, then stable) | 2.0 | After `github-release` without `RELEASE_ALSO_STABLE` | Testing users get the new version; stable keeps the previous one until Echokraut's daily schedule promotes it after 3 days; `hold` in the rollout file stops that | Echotools ReleaseTool tests (`pluginmaster-beta`, `pluginmaster-promote`) | the promotion depends on Echokraut's schedule, which promotes every rollout file |
+| IconUrl on `master` | - | Until the manual pluginmaster commit of step 7 | GitHub `master` keeps the last snapshot, the icon still loads | S2 | broken icon if `master` is deleted before step 7 |
 
 ## 6. Release and rollout checklist (developer)
 
-Run in this order. Each step names its check. Time budget for the window: plan about 30 minutes from the server
-tag to the pluginmaster publication.
+Run in this order. Each step names its check. Time budget for the window (step 4 to step 6): about 30 minutes.
 
-1. **Pre-release done.** Every case in sections 1-4 has a result, no `fail` open, the plan is finished and the
-   full verify on `main` is green. P1 ran on server commit 87b7661: if `Echosync-Server/` or `Echosync-Data/` changed since, run P1 again first.
-2. **Default branch `main`.** Publish `main` to origin with upstream tracking. Protect `main` if the CI variables are
-   protected. Switch the GitLab default branch to `main` and run a new pipeline on `main`. Check: the mirror job is
-   green and GitHub has `main`. Then switch the GitHub default branch to `main`. GitHub `master` stays for now.
-   Can run right before step 5 to shorten the matrix row "README and website describe 1.0".
-3. **Zip.** Clean Release build at the commit to be tagged (section 1). Check: `check-plugin-zip.js` ok.
-4. **Plugin tag and draft.** Publish tag `1.0.0.0`. Wait until the tag pipeline's `mirror-to-github` is green and
-   the tag exists on GitHub. Then create GitHub release `1.0.0.0` on that existing tag as a **draft**: asset
-   `Echosync.zip` (the checked `latest.zip`), body = `Echosync/Changelog.md`. A draft posts nothing to Discord.
-   Meanwhile the pluginmaster follow-up session prepares and commits the new entry without publishing it.
-5. **Window.**
+1. **Pre-release done.** Every case in sections 1-4 and the UI rerun block (R1-R6) has a result, no `fail` open,
+   the release pipeline plan is finished and the full verify on `main` is green. P1 ran on server commit 87b7661: if
+   `Echosync-Server/` or `Echosync-Data/` changed since, run P1 again first. Already done 2026-12-20: default branch
+   `main` on GitLab and GitHub, mirror pipeline green, tag `1.0.0.0` mirrored.
+2. **CI variables on the Echosync project.** `RELEASE_ALLOWED_USER`, `PLUGINMASTER_PROJECT`,
+   `MYDALAMUDPLUGINS_TOKEN`, `PLUGINMASTER_TRIGGER_TOKEN`; `GITHUB_USER` and `GITHUB_PAT` come from
+   the group. Tags are protected by `*`, so protected variables reach tag pipelines. Track the token expiry dates per
+   project like Echokraut's.
+3. **Plugin tag.** Publish tag `1.0.0.1`. Check: the tag pipeline's `release-build` (ref check, build, tests,
+   `check-inputs` with API level 15, `check-plugin-zip.js` ok) and `mirror-to-github` are green; the tag exists on
+   GitHub. `github-release` waits as a manual job.
+4. **Window.**
    1. Publish tag `server-v2.0.0`. Check: GitLab tag pipeline green, GitHub workflow "Build Server Image" green,
       ghcr has `:2.0.0`, and `:latest` has the same digest.
-   2. Switch the public server `echosync.rennagasaki.dev` from the local P1 image to `:2.0.0` pinned by its digest, same settings (proxy timeouts,
-      `Echosync__TrustedProxies`, writable log dir).
-   3. S1 (below).
-   4. Only after S1 passed: publish the GitHub release (Discord post), then at once publish the pluginmaster
-      entry (1.0.0.0, API level from the zip check, links to release `1.0.0.0`, IconUrl on `main`).
-   5. S2 (below).
-6. **Cleanup.** GitHub `master` may be deleted after S2. The roadmap ticks "Plugin and server released" and
-   "Default branch `main` everywhere" follow in a small commit.
+   2. Switch the public server `echosync.rennagasaki.dev` from the local P1 image to `:2.0.0` pinned by its digest,
+      same settings (proxy timeouts, `Echosync__TrustedProxies`, writable log dir).
+   3. S1 (below) with the `release-build` artifact zip.
+5. **Publish.** Only after S1 passed: start `github-release` of the `1.0.0.1` tag pipeline with the variable
+   `RELEASE_ALSO_STABLE=1`. It publishes the GitHub release (Discord post) and writes testing and stable into the
+   pluginmaster, then starts the pluginmaster mirror. Not while Echokraut's daily promote schedule runs (both write
+   the pluginmaster; the push retry covers one collision only).
+6. **S2** (below).
+7. **Pluginmaster follow-up.** A manual pluginmaster commit sets the Echosync `IconUrl` to `main` (and fixes the
+   Punchline typo). Not while a pipeline writes the pluginmaster.
+8. **Cleanup.** Delete GitHub `master`. Then the roadmap ticks "Default branch `main` everywhere" and "Plugin and
+   server released" follow in a small commit.
+
+Later plugin releases: tag, `release-build` green, start `github-release` without `RELEASE_ALSO_STABLE`; Echokraut's
+schedule promotes to stable after 3 days.
 
 ### Rollback per phase
 
-- **Before step 5.1:** delete the draft release. Nothing else is live.
-- **After 5.1, before 5.4 (S1 failed):** the release stays a draft and the pluginmaster entry stays unpublished.
-  The public server stays on 2.0 (no 0.10 users to serve); fix forward with `server-v2.0.1` and/or a new plugin
-  build, then repeat 5.3.
-- **After 5.4:** fix-forward only (1.0.0.1, `server-v2.0.1`). Dalamud never downgrades an installed plugin.
+- **After step 3:** the tag `1.0.0.1` is public on GitHub, but nothing is released or offered. A fix needs 1.0.0.2;
+  the tag stays (the mirror never moves an existing GitHub tag).
+- **After step 4.1, before step 5 (S1 failed):** `github-release` is not started, so nothing is offered. The public
+  server stays on 2.0 (no 0.10 users to serve); fix forward with `server-v2.0.1` and/or plugin 1.0.0.2, then
+  repeat 4.3.
+- **After step 5:** fix-forward only (1.0.0.2, `server-v2.0.1`); Dalamud never downgrades an installed plugin.
+  `hold` in the rollout file stops later promotions of a testing version.
 
 ### Rollout cases
 
 | ID | Steps | Expected | Result |
 |---|---|---|---|
 | S1 | Two 1.0 Release clients against `wss://echosync.rennagasaki.dev`: connect, one synced Talk line, one choice, manual continue. | As T1, C-1, M1. | `open` |
-| S2 | In the plugin installer, after the pluginmaster publication. | 1.0.0.0 offered as a fresh install; install works; the icon shows; "Receive plugin testing versions" is not greyed out. | `open` |
+| S2 | In the plugin installer, after the pluginmaster publication (step 5). | 1.0.0.1 offered as stable and as testing version; install works; the icon shows; "Receive plugin testing versions" is not greyed out. | `open` |
 
 ## 7. Mapping: M4 assumptions and UI checks to cases
 

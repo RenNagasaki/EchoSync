@@ -53,7 +53,7 @@ character, account or Discord names into them; say "test server", "client A", "c
 
 | ID | Steps | Expected | Result |
 |---|---|---|---|
-| W1 | A: enter server, channel, password, display name, press Connect. | Status shows connected; member list shows A with its display name. | pass |
+| W1 | A: enter server, channel, password, display name, press Connect. | Status shows connected; member list shows A with its display name. | pass; 2026-12-20: name and state overlapped in the member rows (HorizontalListNode layout), rows now use fixed positions: rerun pass 2026-12-20 (Mac, two members, disconnect and reconnect) |
 | W2 | A connected. Change only the cutscene skip option and press Apply; then the display name and Apply; then the channel and Apply; then the server and Apply. | Skip only: saved, no rejoin. Name/password: leave + rejoin same channel. Channel: switch channel. Server: reconnect to the new server. Precedence server > channel > name/password > skip-only. | pass |
 | W3 | Type into the server, channel and name inputs without pressing Enter, then press Connect (disconnected) and, in a second run, Apply (connected). | The typed values are used in both runs. | pass |
 | W4 | Type new values, press Revert. | Inputs show the stored values again; nothing is applied. | pass |

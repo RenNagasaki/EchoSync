@@ -61,7 +61,8 @@ public sealed unsafe class MainWindow : NativeAddon
     private LiveText? _channelSkip;
     private readonly LiveText?[] _memberNames = new LiveText?[MemberListView.MaxRows];
     private readonly LiveText?[] _memberStates = new LiveText?[MemberListView.MaxRows];
-    private readonly HorizontalListNode?[] _memberRows = new HorizontalListNode?[MemberListView.MaxRows];
+    private readonly ResNode?[] _memberRows = new ResNode?[MemberListView.MaxRows];
+    private readonly bool?[] _memberDimmed = new bool?[MemberListView.MaxRows];
     private LiveText? _moreMembers;
     private bool? _enabledShown;
     private bool _disposed;
@@ -101,6 +102,7 @@ public sealed unsafe class MainWindow : NativeAddon
         {
             _contentWidth = ContentSize.X;
             _enabledShown = null;
+            Array.Clear(_memberDimmed);
             _panel = new ScrollingListNode
             {
                 Position = ContentStartPosition,
@@ -212,11 +214,14 @@ public sealed unsafe class MainWindow : NativeAddon
         list.AddNode(Label(Loc.S("Channel members"), w));
         for (var i = 0; i < MemberListView.MaxRows; i++)
         {
-            var row = new HorizontalListNode { Size = new Vector2(w, 18), ItemSpacing = 4, IsVisible = false };
+            // Fixed positions instead of a HorizontalListNode: its layout skips hidden labels and let the state
+            // slide over the name.
+            var row = new ResNode { Size = new Vector2(w, 18), IsVisible = false };
             var name = Label(string.Empty, w - MemberStateWidth - 4);
             var state = Label(string.Empty, MemberStateWidth);
-            row.AddNode(name);
-            row.AddNode(state);
+            state.X = w - MemberStateWidth;
+            name.AttachNode(row);
+            state.AttachNode(row);
             list.AddNode(row);
             _memberRows[i] = row;
             _memberNames[i] = new LiveText(name);
@@ -255,8 +260,13 @@ public sealed unsafe class MainWindow : NativeAddon
                 : row.Marker is { } marker ? $"{row.Name.Resolve()} {marker.Resolve()}"
                 : row.Name.Resolve();
             _memberNames[i]!.Set(name);
-            if (_memberStates[i]!.Set(row?.ConnectionState.Resolve()))
-                _memberStates[i]!.Node.TextColor = row is { Connected: false } ? DimmedTextColor : NormalTextColor;
+            _memberStates[i]!.Set(row?.ConnectionState.Resolve());
+            var dimmed = row is { Connected: false };
+            if (_memberDimmed[i] != dimmed)
+            {
+                _memberDimmed[i] = dimmed;
+                _memberStates[i]!.Node.TextColor = dimmed ? DimmedTextColor : NormalTextColor;
+            }
             if (_memberRows[i]!.IsVisible != row is not null)
             {
                 _memberRows[i]!.IsVisible = row is not null;

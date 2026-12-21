@@ -41,4 +41,12 @@ public class LineIdentityNormalizeTests
     [Fact]
     public void Normalize_EmptyText_ReturnsEmpty() =>
         Assert.Equal(string.Empty, _identity.Normalize(" \r\n\u00AD ", Name));
+
+    [Fact]
+    public void Normalize_DropsHyphenBeforeLoneCarriageReturn() =>
+        Assert.Equal("Das vernachlaessigen", _identity.Normalize("Das ver-\rnachlaessigen", Name));
+
+    [Fact]
+    public void Normalize_KeepsHyphenBeforeCarriageReturnLineFeed() =>
+        Assert.Equal("Ein Bindestrich-wort", _identity.Normalize("Ein Bindestrich-\r\nwort", Name));
 }

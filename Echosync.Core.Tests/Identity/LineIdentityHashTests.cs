@@ -17,6 +17,11 @@ public class LineIdentityHashTests
         Assert.Equal("208CB2FB2F10113B", _identity.TextHash(LineKind.Choice, ["Yes.", "No."]));
 
     [Fact]
+    public void TextHash_HyphenatedLine_EqualsHashOfJoinedWord() =>
+        Assert.Equal("9B17E2F04AFF316F",
+            _identity.TextHash(LineKind.Line, [_identity.Normalize("Das ver-\rnachlaessigen", new LocalCharacterName("Alisa Rhyne"))]));
+
+    [Fact]
     public void TextHash_Skip_IsEmpty() =>
         Assert.Equal(string.Empty, _identity.TextHash(LineKind.Skip, []));
 

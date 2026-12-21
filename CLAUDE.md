@@ -28,8 +28,10 @@ Inherits all conventions from the parent `../CLAUDE.md`.
   `AddonController` in `KamiToolKit.Services.Controllers` (init callbacks `OnPostSetup`/`OnPostUpdate`/`OnFinalize`;
   `OnFinalize` and the update callbacks are skipped while the addon is not ready).
   Find a type with `grep -rn "class <Type>\b" Echotools/KamiToolKit --include='*.cs'`.
-- `echodata` (shared game data library, GitHub mirror with full history; pinned 2026-12-20 `cc86ca5`): plugin uses
-  `EchoData.Dialogue` (`NpcDialogueLookup`, `DialogueRowKeys`); API notes in `echodata/EchoData/Dialogue/CLAUDE.md`.
+- `echodata` (shared game data library, GitHub mirror with full history; pinned 2026-12-21 `21a73cb`): plugin uses
+  `EchoData.Dialogue` (`NpcDialogueLookup`, `DialogueRowKeys`, `CutsceneTextShare`), Core uses `DialogueText`/`PlayerName`
+  (Core references echodata but never a Lumina-typed API, CS0012 otherwise); API notes in
+  `echodata/EchoData/Dialogue/CLAUDE.md` (section "Cutscene text lookup") and `echodata/EchoData/Sharing/CLAUDE.md`.
   It references Lumina with `PrivateAssets=all`, so Dalamud's Lumina is used at runtime; `check-plugin-zip.js` fails
   on any bundled `Lumina*.dll`. The CI clones submodules, so bump the pointer only to a commit already on GitHub.
 - KamiToolKit API notes (renames, init/dispose contract, workarounds): `../echokraut/docs/claude/windows/kamitoolkit.md`.
@@ -84,8 +86,12 @@ release-check: testplan=docs/release-testplan.md live=Echosync.png,docker-compos
   released line after 750 ms, and `SyncClient` lets an advance on an already released line pass), `LineCandidateSource` (echodata `NpcDialogueLookup` on the speaking NPC's ENpcBase id
   `DialogueContext.NpcBaseId` (event object, else target), rows evaluated with `ISeStringEvaluator`, empty and
   placeholder texts dropped by `Core/Game/CandidateTextFilter`, cached per NPC + language + character; logs
-  `UnresolvedRefs`/`Diagnostics`), `LocationReader`, `DalamudCoreLog`. `Plugin.cs` wires everything by
-  constructor injection; `IFramework.Update` runs tracker, adapters, `UpdateLocation`, then `ISyncClient.Pump()`.
+  `UnresolvedRefs`/`Diagnostics`), `DalamudDataShare` (`IDataShare` over `GetOrCreateData`/`RelinquishData`),
+  `CutsceneTextIndexAdapter` (echodata `ICutsceneTextLookup` -> Core `ICutsceneTextIndex`, async `Adapt` keeps fault and
+  cancellation), `LocationReader`, `DalamudCoreLog`. `Plugin.cs` wires everything by
+  constructor injection; at load it acquires the shared cutscene text index (one `SharedBuildRegistry` instance field,
+  `CutsceneTextShare.Acquire`, tag `EchoData.CutsceneText.v1.<Language>`, built in the background, about 65-110 MB per
+  language while held, independent of the character; a throwing `Acquire` falls back to `NoCutsceneRowKeys`); `IFramework.Update` runs tracker, adapters, `UpdateLocation`, then `ISyncClient.Pump()`.
   `Windows/Native/` (M3, KamiToolKit only, all decisions from `Echosync.Core/Presentation`): `MainWindow` (single page;
   inputs feed `ConnectionSettingsEditor` on Enter, unfocus or Connect/Apply, never per keystroke; fixed node pools,
   no dropdown), `LogWindow` (only data rows rebuilt),
@@ -100,7 +106,8 @@ release-check: testplan=docs/release-testplan.md live=Echosync.png,docker-compos
   core log line with the active display name (two instances can share one Dalamud log; under XIV on Mac only the first
   started instance writes `dalamud.log`, so the instance that has to be traced starts first).
   Unload: framework/UiBuilder/command handlers off, windows `Close()`, adapters, tracker, overlay, `Disconnect()`,
-  client `Dispose()` (the transport flushes `leave` in the background), windows `Dispose()`, KamiToolKit.
+  client `Dispose()` (the transport flushes `leave` in the background), index holder `Dispose()`, index handle
+  `Dispose()` in try/catch (never waits for the build), windows `Dispose()`, KamiToolKit.
   No `#if DEBUG` code (decision 2026-12-14): the auto-deployed Debug build runs the same code as the release; solo
   barrier tests use the server bot.
 - `Echosync.Core/` - plain `net10.0`, no Dalamud; all client decisions live here:
@@ -109,7 +116,16 @@ release-check: testplan=docs/release-testplan.md live=Echosync.png,docker-compos
   - `Sync/` - `SyncClient` state machine, single-threaded (driven by `Pump()` on the consumer's thread, no timers),
     fail-open rules, state sync after every `joined`, line counter and row-key occurrence (restarts at every choice line, so a hub menu
     loop keeps its keys).
-  - `Identity/` - `LineIdentity` (normalization, `textHash`, row key resolution, `lineKey`).
+  - `Identity/` - `LineIdentity` (`Normalize` = echodata `DialogueText.Normalize`, incl. the game's hyphenation rule
+    `-` + lone `\r`; `textHash`, NPC row key resolution, `lineKey`). `Identity/Cutscene/` (echodata type = lookup,
+    Core port = index): `ICutsceneTextIndex` (BCL only), `CutsceneTextIndexHolder` (`Current` only after a successful
+    build, logs the outcome once), `CutsceneRowKeyResolver`: for a Talk line without NPC key (`SyncClient.Identify`,
+    choices never) exact lookup, else the Talk box lookup (echodata "page") intersected with the continuation set,
+    which only a previous box's page match seeds (an exact hit, NPC key, choice, enter/exit clear it); several keys
+    keep the one in the last resolved row key's sheet path, else no key. Known limits: macro rows unindexed,
+    `pc-adjacent` rows and a player name equal to a sheet word never match, a short unindexed line after a multi-box row can inherit its key, page lookup
+    6-9 ms per exact miss on the framework thread (Debug measurement), a key-less member on the line splits the
+    others by textHash; an unload while another plugin holds the tag keeps our load context alive until the build ends.
   - `Game/` - pure game rules (`DialogueSessionRules`: a cutscene flag alone starts a session and bypasses the
     special NPC filter; `TalkLineDetector`, `DialogueKeys`, `ListAddonClassifier`, `DialogueReentry`: a new eventKey, a cutscene
     flag turning on, or a changed npcKey at the first Talk box before any line re-enters the dialogue).

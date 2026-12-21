@@ -1,4 +1,5 @@
 using Echosync.Core.Identity;
+using Echosync.Core.Identity.Cutscene;
 using Echosync.Core.Sync;
 using Echosync.Core.Transport;
 using Echosync.Data.Protocol;
@@ -14,13 +15,18 @@ internal sealed class IntegrationClient : IDisposable
     private readonly List<LinePosition> releases = [];
 
     public IntegrationClient(
-        string firstName, LocationSnapshot location, IWebSocketConnector connector)
+        string firstName,
+        LocationSnapshot location,
+        IWebSocketConnector connector,
+        string lastName = "Tester",
+        ICutsceneRowKeyResolver? cutsceneRowKeys = null)
     {
         FirstName = firstName;
-        Character = new LocalCharacterName($"{firstName} Tester");
+        Character = new LocalCharacterName($"{firstName} {lastName}");
         var log = new SilentLog();
         transport = CreateTransport(connector);
-        Client = new SyncClient(transport, new LineIdentity(), TimeProvider.System, log);
+        Client = new SyncClient(
+            transport, new LineIdentity(), cutsceneRowKeys ?? NoCutsceneRowKeys.Instance, TimeProvider.System, log);
         Client.AdvanceReleased += position => releases.Add(position);
         Client.UpdateLocation(location);
     }
@@ -42,6 +48,8 @@ internal sealed class IntegrationClient : IDisposable
     public IReadOnlyList<LinePosition> Releases => releases;
 
     public IReadOnlyList<ProtocolMessage> Received => transport.Received;
+
+    public IReadOnlyList<LineMessage> SentLines => transport.Sent.OfType<LineMessage>().ToList();
 
     public IReadOnlyList<string> OwnGroupMemberIds =>
         State.OwnGroup?.Members.Select(m => m.MemberId).Order(StringComparer.Ordinal).ToList() ?? [];

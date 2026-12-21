@@ -26,7 +26,7 @@
 - [x] Release pipeline: testing channel and promote through the shared Echotools release tool
 - [x] Plugin and server released
 
+## M5: Cutscene row keys
+- [x] Cutscene and quest Talk lines get a gender-independent row key from the echodata cutscene text lookup
+
 ## Backlog
-- Cutscene lines with gender-dependent text (Er/Sie) get no row key (no NPC, so no candidates) and split by text
-  hash between same-language members. Fix: use the echodata cutscene text lookup (echodata Backlog "Cutscene text
-  lookup") as candidates for cutscene lines without a speaker.

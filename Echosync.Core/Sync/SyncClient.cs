@@ -1,4 +1,5 @@
 using Echosync.Core.Identity;
+using Echosync.Core.Identity.Cutscene;
 using Echosync.Core.Transport;
 using Echosync.Data.Protocol;
 
@@ -8,6 +9,7 @@ public sealed class SyncClient : ISyncClient
 {
     private readonly ISyncTransport transport;
     private readonly ILineIdentity identity;
+    private readonly ICutsceneRowKeyResolver cutsceneRowKeys;
     private readonly TimeProvider time;
     private readonly ICoreLog log;
     private readonly LineOccurrenceTracker occurrences = new();
@@ -52,10 +54,12 @@ public sealed class SyncClient : ISyncClient
 
     private bool disposed;
 
-    public SyncClient(ISyncTransport transport, ILineIdentity identity, TimeProvider time, ICoreLog log)
+    public SyncClient(
+        ISyncTransport transport, ILineIdentity identity, ICutsceneRowKeyResolver cutsceneRowKeys, TimeProvider time, ICoreLog log)
     {
         this.transport = transport;
         this.identity = identity;
+        this.cutsceneRowKeys = cutsceneRowKeys;
         this.time = time;
         this.log = log;
     }
@@ -205,6 +209,7 @@ public sealed class SyncClient : ISyncClient
         dialogue = info;
         nextLineIndex = 0;
         occurrences.Reset();
+        cutsceneRowKeys.Reset();
         currentLine = null;
         releasedPosition = null;
         ownGroup = null;
@@ -238,12 +243,12 @@ public sealed class SyncClient : ISyncClient
         // The skip vote is not tied to a line: it lasts while the prompt is open.
         EndHold();
         var index = nextLineIndex++;
-        var (textHash, lineKey) = Identify(line, current.Character);
+        var (textHash, lineKey, keySource) = Identify(line, current.Character);
         currentLine = new LineMessage(index, line.Kind, textHash, lineKey);
         releasedPosition = null;
         ownGroup = null;
         // Temporary M4 diagnostic (stuck barrier): remove with the fix.
-        log.Info(nameof(ShowLine), $"line {index} {line.Kind} key={lineKey ?? "-"} joined={joined}");
+        log.Info(nameof(ShowLine), $"line {index} {line.Kind} key={lineKey ?? "-"} source={keySource} joined={joined}");
         SendIfJoined(currentLine);
         Publish();
         return index;
@@ -309,6 +314,7 @@ public sealed class SyncClient : ISyncClient
 
         EndHold();
         EndSkipHold();
+        cutsceneRowKeys.Reset();
         skipPromptOpen = false;
         inCutscene = false;
         skipGroup = null;
@@ -670,16 +676,32 @@ public sealed class SyncClient : ISyncClient
             transport.Send(message);
     }
 
-    private (string TextHash, string? LineKey) Identify(LineInput line, LocalCharacterName character)
+    private (string TextHash, string? LineKey, string KeySource) Identify(LineInput line, LocalCharacterName character)
     {
         var normalized = line.Texts.Select(text => identity.Normalize(text, character)).ToList();
         var textHash = identity.TextHash(line.Kind, normalized);
         var rowKey = identity.ResolveRowKey(line.Texts, line.Candidates, character);
+        var keySource = rowKey is null ? "none" : "npc";
+        if (line.Kind == LineKind.Choice)
+        {
+            cutsceneRowKeys.ObserveChoice();
+        }
+        else if (rowKey is not null)
+        {
+            cutsceneRowKeys.ObserveNpcRowKey(rowKey);
+        }
+        else if (normalized.Count > 0)
+        {
+            rowKey = cutsceneRowKeys.Resolve(normalized[0]);
+            if (rowKey is not null)
+                keySource = "cutscene";
+        }
+
         // A hub menu loops back to itself; members who looped a different number of times must still share keys.
         if (line.Kind == LineKind.Choice)
             occurrences.Reset();
         var lineKey = rowKey is null ? null : identity.LineKey(rowKey, occurrences.Next(rowKey));
-        return (textHash, lineKey);
+        return (textHash, lineKey, keySource);
     }
 
     private void StartConnection(ChannelOptions channelOptions)

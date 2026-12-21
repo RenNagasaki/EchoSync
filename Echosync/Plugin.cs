@@ -4,9 +4,13 @@ using System.Reflection;
 using Dalamud.Game.Command;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
+using Dalamud.Utility;
+using EchoData.Dialogue;
+using EchoData.Sharing;
 using Echosync.Core;
 using Echosync.Core.Game;
 using Echosync.Core.Identity;
+using Echosync.Core.Identity.Cutscene;
 using Echosync.Core.Presentation;
 using Echosync.Core.Profiles;
 using Echosync.Core.Sync;
@@ -49,6 +53,10 @@ public sealed class Plugin : IDalamudPlugin
     private readonly MainWindow _mainWindow;
     private readonly LogWindow _logWindow;
     private readonly ISyncOverlayController _overlay;
+    private readonly ICoreLog _log;
+    private readonly SharedBuildRegistry _sharedBuilds = new();
+    private readonly ICutsceneTextLookupHandle? _cutsceneText;
+    private readonly CutsceneTextIndexHolder? _cutsceneIndex;
 
     public Plugin(
         IDalamudPluginInterface pluginInterface,
@@ -88,6 +96,7 @@ public sealed class Plugin : IDalamudPlugin
             new ConfigurationSharedSettings(configuration),
             new ProfileFileStore(Path.Combine(pluginInterface.GetPluginConfigDirectory(), "profiles"), dalamudLog));
         var coreLog = new CharacterTaggedLog(dalamudLog, _profiles);
+        _log = coreLog;
 
         ISyncTransport CreateTransport() => new WebSocketSyncTransport(
             new ProtocolCodec(),
@@ -96,7 +105,21 @@ public sealed class Plugin : IDalamudPlugin
             new ClientWebSocketConnector(),
             coreLog,
             PluginVersion);
-        _syncClient = new SyncClient(CreateTransport(), new LineIdentity(), TimeProvider.System, coreLog);
+        ICutsceneRowKeyResolver cutsceneRowKeys;
+        try
+        {
+            _cutsceneText = CutsceneTextShare.Acquire(
+                _sharedBuilds, new DalamudDataShare(pluginInterface), dataManager.GameData, dataManager.Language.ToLumina());
+            _cutsceneIndex = new CutsceneTextIndexHolder(CutsceneTextIndexAdapter.Adapt(_cutsceneText.Ready), coreLog);
+            cutsceneRowKeys = new CutsceneRowKeyResolver(_cutsceneIndex, TimeProvider.System, coreLog);
+        }
+        catch (Exception ex)
+        {
+            coreLog.Error(nameof(Plugin), $"cutscene text index unavailable: {ex.Message}");
+            cutsceneRowKeys = NoCutsceneRowKeys.Instance;
+        }
+
+        _syncClient = new SyncClient(CreateTransport(), new LineIdentity(), cutsceneRowKeys, TimeProvider.System, coreLog);
         _locationReader = new LocationReader(objectTable, clientState);
 
         _listAddons = new ListAddonTracker(new ListAddonClassifier(), addonLifecycle, gameGui, condition);
@@ -166,6 +189,16 @@ public sealed class Plugin : IDalamudPlugin
         // Disconnect queues the leave; Dispose lets the transport deliver it in the background.
         _syncClient.Disconnect();
         _syncClient.Dispose();
+        _cutsceneIndex?.Dispose();
+        try
+        {
+            _cutsceneText?.Dispose();
+        }
+        catch (Exception ex)
+        {
+            _log.Error(nameof(Dispose), $"cutscene text release failed: {ex.Message}");
+        }
+
         _mainWindow.Dispose();
         _logWindow.Dispose();
         // Sync overload on purpose: Dalamud disposes plugins on the framework thread, which

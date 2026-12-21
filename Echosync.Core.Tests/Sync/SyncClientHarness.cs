@@ -1,4 +1,5 @@
 using Echosync.Core.Identity;
+using Echosync.Core.Identity.Cutscene;
 using Echosync.Core.Sync;
 using Echosync.Core.Tests.Support;
 using Echosync.Data.Protocol;
@@ -52,10 +53,12 @@ internal sealed class SyncClientHarness : IDisposable
     public static readonly DialogueInfo Dialogue = new("npc:1003", "event:66045", "de", Character);
     public static readonly LocationSnapshot Here = new(40, 132, 1, 10f, 0f, 20f);
 
-    public SyncClientHarness(CutsceneSkipMode skipMode = CutsceneSkipMode.Free)
+    public SyncClientHarness(
+        CutsceneSkipMode skipMode = CutsceneSkipMode.Free, ICutsceneRowKeyResolver? cutsceneRowKeys = null)
     {
         SkipMode = skipMode;
-        Client = new SyncClient(Transport, new StubLineIdentity(), Clock, Log);
+        Client = new SyncClient(
+            Transport, new StubLineIdentity(), cutsceneRowKeys ?? NoCutsceneRowKeys.Instance, Clock, Log);
         Client.AdvanceReleased += position => Released.Add(position);
     }
 

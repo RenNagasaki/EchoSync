@@ -322,15 +322,22 @@ Keys:
 - `language` = `de`, `en`, `fr` or `ja` from the client language.
 
 Line identity (`Echosync.Core/Identity/LineIdentity.cs`):
-- Normalization: drop `\r`/`\n`, remove soft hyphens, trim, collapse whitespace runs, then replace the local
-  character's full name, last name, first name by `<pc>` (ordinal; a match counts when the neighbouring characters are
-  not ASCII letters or digits).
+- Normalization = echodata `DialogueText.Normalize` (shared with echodata's indexes): a `-` directly before a lone
+  `\r` (no `\n` after it) is the game's hyphenation and is dropped with it; then drop `\r`/`\n`, remove soft hyphens,
+  trim, collapse whitespace runs, then replace the local character's full name, last name, first name by `<pc>`
+  (ordinal; a match counts when the neighbouring characters are not ASCII letters or digits). The hyphenation rule
+  is new after plugin 1.0.0.1, so a hyphenated line hashes differently on 1.0.0.1.
 - `textHash` = first 16 uppercase hex characters of SHA-256 over UTF-8 `text:<normalized text>`; for a choice the
   normalized option texts are joined by `\n`.
 - Row key = `<sheet>/<rowId>` (DefaultTalk: `DefaultTalk/<rowId>/<column>`, one column per Talk box) of the Excel
   row the displayed text comes from, found by evaluating the candidate rows of
   the event for the local character and matching the normalized text (unique exact match, else unique containment for a
-  row spread over several Talk boxes); a choice needs every option resolved, keys joined by `\n`.
+  row spread over several Talk boxes); a choice needs every option resolved, keys joined by `\n`. A Talk line without
+  such a key is looked up in echodata's cutscene text index (`cut_scene/*` and `quest/*` rows, evaluated for both
+  genders with the player name as `<pc>`): exact text first, else the rows containing the Talk box (a row split over
+  several boxes), narrowed by the previous box's hits when that box was itself matched as a part; several keys keep
+  the one in the sheet (key up to its last `/`) of the dialogue's last resolved Talk row key; otherwise no key. Same
+  key format, so the key is independent of gender, name and client language. Choice lines never use the index.
 - `lineKey` = first 16 uppercase hex characters of SHA-256 over UTF-8 `key:<rowKey>#<n>`; `n` counts earlier separate
   runs of the same row key since the dialogue start or the last choice line (consecutive boxes of one row share `n`; a
   key-less line inside a run does not end it; every choice line, keyed or not, restarts the count before its own key, so

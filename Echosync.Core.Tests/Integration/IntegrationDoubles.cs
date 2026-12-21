@@ -19,12 +19,15 @@ internal sealed class AbortableConnector : IWebSocketConnector
     public void Abort() => Volatile.Read(ref last)?.Abort();
 }
 
-// Records the messages the sync client dequeues, on the consumer's thread.
+// Records the messages the sync client sends and dequeues, on the consumer's thread.
 internal sealed class RecordingTransport(ISyncTransport inner) : ISyncTransport
 {
     private readonly List<ProtocolMessage> received = [];
+    private readonly List<ProtocolMessage> sent = [];
 
     public IReadOnlyList<ProtocolMessage> Received => received;
+
+    public IReadOnlyList<ProtocolMessage> Sent => sent;
 
     public TransportStatus Status => inner.Status;
 
@@ -32,7 +35,11 @@ internal sealed class RecordingTransport(ISyncTransport inner) : ISyncTransport
 
     public void Stop() => inner.Stop();
 
-    public bool Send(ProtocolMessage message) => inner.Send(message);
+    public bool Send(ProtocolMessage message)
+    {
+        sent.Add(message);
+        return inner.Send(message);
+    }
 
     public bool TryDequeue(out TransportEvent transportEvent)
     {

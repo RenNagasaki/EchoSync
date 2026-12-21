@@ -1,3 +1,4 @@
+using EchoData.Dialogue;
 using Echosync.Data.Protocol;
 
 namespace Echosync.Core.Identity;
@@ -18,14 +19,5 @@ public sealed record LineCandidate(string RowKey, string Text);
 
 public sealed record LocalCharacterName(string Full)
 {
-    public string First => Split().First;
-
-    public string Last => Split().Last;
-
-    private (string First, string Last) Split()
-    {
-        var trimmed = Full.Trim();
-        var space = trimmed.IndexOf(' ');
-        return space < 0 ? (trimmed, string.Empty) : (trimmed[..space], trimmed[(space + 1)..].Trim());
-    }
+    public PlayerName Player => PlayerName.FromFull(Full);
 }

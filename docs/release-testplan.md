@@ -258,6 +258,42 @@ schedule promotes to stable after 3 days.
 | S1 | Two 1.0 Release clients against `wss://echosync.rennagasaki.dev`: connect, one synced Talk line, one choice, manual continue. | As T1, C-1, M1. | pass 2026-12-20 (client A and B, Mac; `release-build` zip of tag 1.0.0.1 against the public 2.0.0 server) |
 | S2 | In the plugin installer, after the pluginmaster publication (step 5). | 1.0.0.1 offered as stable and as testing version; install works; the icon shows; "Receive plugin testing versions" is not greyed out. | pass 2026-12-20 |
 
+## Next plugin release: cutscene row keys
+
+Cases for the first release after 1.0.0.1 with the cutscene text index (plan
+`docs/plans/archive/2026-12-21-cutscene-row-keys.md`; work package of the same name). Same result field rules as
+above. Clients A and B run the new version; C runs 1.0.0.1 where a case says so. The log lines
+`line <n> Line key=<lineKey> source=npc|cutscene|none` and `exact=.. page=.. cont=.. picked=.. ms=..` show how a line
+was keyed.
+
+| ID | Steps | Expected | Result |
+|---|---|---|---|
+| T13 | A female and B male character, same language, a cutscene line whose text differs by gender (Er/Sie, er/sie). | Both log `source=cutscene` with the same lineKey; one group, released together. | open |
+| T14 | A cutscene or quest row long enough to be split over two Talk boxes. | Both boxes keyed (`source=cutscene`); the second box via the continuation (`cont>0`); A and B stay grouped on both. | open |
+| T15 | An ARR quest Talk line outside a cutscene whose NPC candidates do not cover it (log `source=cutscene` expected). | Keyed from the index; A and B grouped. | open |
+| T16 | A SYSTEM notice shown in Talk without a speaker. | Keyed from the index (`source=cutscene`). | open |
+| T17 | A line from a row with a noun or sheet macro (e.g. an item or place name inserted by the game). | No key (`source=none`, textHash only); no other row's key. | open |
+| T18 | A short generic line ("...", "Yes.") right after a single-box row, and right after the last box of a two-box row. | Record whether it gets the previous row's key (known limit: after a multi-box row it may). | open |
+| T19 | Idle NPC Talk (DefaultTalk/CustomTalk NPC) whose NPC candidates miss a line. | No false cutscene key (`source=none`). | open |
+| T20 | Release build on the gaming PC: play a cutscene and quest Talk with several lines that miss the exact lookup. | No noticeable hitch per Talk box; record the `ms=` values (Debug measurement in echodata: 6-9 ms per miss). | open |
+| T21 | Japanese client: T13 and T14 again. | As T13/T14; record the page hit counts. | open |
+| T22 | A gender-dependent row whose number of Talk boxes differs between the female and the male text. | Record how A and B group after that row (expected: they split at the end of the row like members of different languages). | open |
+| T23 | A female and B male (new version) and C on 1.0.0.1, same language, a gender-dependent cutscene line. | A and B are not grouped together (split by textHash after merging into C's group, documented limitation); nobody hangs. | open |
+| U6 | Disable the plugin within 2 s of enabling it (index still building). | No error in the Dalamud log (the holder is disposed before the release, so no "build cancelled" line appears); enabling again logs "cutscene text index ready" again. | open |
+| U7 | Note the game's memory use with the plugin loaded (index ready), then disable it. | Memory drops by roughly the index size (65-110 MB) after unload. | open |
+
+Mixed states for this release (server unchanged):
+
+| Members on the line | Behaviour | Evidence | Risk |
+|---|---|---|---|
+| 1.0.0.1 + 1.0.0.1 | as today: same gender together, different gender split | M4 cases | none |
+| 1.0.0.1 + new | the new member's key group merges into the 1.0.0.1 index group and splits by textHash: same gender together, different gender split; any hyphenated line splits even with the same gender | `SyncChannel.ComputeGroups`, T23 | low, ends when all update |
+| new + new | grouped by the cutscene key across genders and names | `CutsceneKeyIntegrationTests`, T13 | covered |
+| new (female) + new (male) + 1.0.0.1 | the two new members are not together (merge into the key-less group, split by textHash) | T23 | as today |
+| new + new, one without a key (ambiguous, unindexed row, index still building) | merge into the key-less member's group, split by textHash | `CutsceneKeyIntegrationTests` | as today |
+| new DE + new FR | grouped by key while both see the same number of Talk boxes | protocol rule | existing |
+| new + new, different `npcKey` | split (the key group includes `npcKey`) | `SyncChannel.LineKeyGroupKey` | existing |
+
 ## 7. Mapping: M4 assumptions and UI checks to cases
 
 | CLAUDE.md item | Cases |

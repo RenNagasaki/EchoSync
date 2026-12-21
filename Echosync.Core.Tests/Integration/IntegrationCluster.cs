@@ -1,3 +1,4 @@
+using Echosync.Core.Identity.Cutscene;
 using Echosync.Core.Sync;
 using Echosync.Core.Transport;
 using Echosync.Data.Protocol;
@@ -26,10 +27,14 @@ internal sealed class IntegrationCluster : IAsyncDisposable
         new(await IntegrationServer.StartAsync(), $"it-{Guid.NewGuid():N}"[..19]);
 
     public IntegrationClient AddClient(
-        string firstName, IWebSocketConnector? connector = null)
+        string firstName,
+        IWebSocketConnector? connector = null,
+        string lastName = "Tester",
+        ICutsceneRowKeyResolver? cutsceneRowKeys = null)
     {
         var location = new LocationSnapshot(73, 132, 1, clients.Count * Spacing, 0f, 0f);
-        var client = new IntegrationClient(firstName, location, connector ?? new ClientWebSocketConnector());
+        var client = new IntegrationClient(
+            firstName, location, connector ?? new ClientWebSocketConnector(), lastName, cutsceneRowKeys);
         clients.Add(client);
         return client;
     }

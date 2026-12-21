@@ -13,6 +13,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Echosync-Data\Echosync-Data.csproj" />
+    <ProjectReference Include="..\echodata\EchoData\EchoData.csproj" />
   </ItemGroup>
 
 </Project>

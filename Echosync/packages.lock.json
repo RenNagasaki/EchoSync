@@ -23,6 +23,7 @@
       "echosync.core": {
         "type": "Project",
         "dependencies": {
+          "EchoData": "[1.0.0, )",
           "Echosync-Data": "[1.0.0, )"
         }
       },

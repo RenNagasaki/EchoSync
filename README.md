@@ -41,6 +41,10 @@ restores the saved values, **Disconnect** leaves the channel.
 > **Note:** the password field is plain text, the game's native text input cannot hide it. Keep that in mind when you
 > stream or share screenshots of the main window.
 
+> **Note:** versions after 1.0.0.1 keep a cutscene text index in memory while the plugin is loaded (about 65-110 MB
+> for your game language, built in the background at load and shared with other plugins that use the same index).
+> It lets cutscene lines with gender- or name-dependent text sync for players of different genders.
+
 ### Windows
 
 | Window | Opened with | Content |
